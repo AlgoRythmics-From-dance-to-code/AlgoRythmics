@@ -679,7 +679,7 @@ export default function AdminStatisticsClient() {
       rows.push([
         'Kurzus összesítő',
         c.courseId,
-        `"${c.title.replace(/"/g, '""')}"`,
+        c.title,
         c.difficulty,
         `${c.enrolledCount} fő`,
         `${c.completionRate}% (Átlag: ${c.avgScore} pt)`,
@@ -691,8 +691,8 @@ export default function AdminStatisticsClient() {
     allStudentsRoster.forEach((s) => {
       rows.push([
         'Diák haladás',
-        `"${(s.courseTitle || '').replace(/"/g, '""')}"`,
-        `"${s.name.replace(/"/g, '""')} (${s.email})"`,
+        s.courseTitle || '',
+        `${s.name} (${s.email})`,
         s.status === 'completed'
           ? 'Teljesítette'
           : s.status === 'struggling'

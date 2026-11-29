@@ -53,22 +53,16 @@ export const Users: CollectionConfig = {
     },
   },
   access: {
+    admin: ({ req: { user } }) =>
+      Boolean(user && (user.role === ROLES.ADMIN || user.role === ROLES.EDITOR)),
     read: ({ req: { user } }) => {
       if (!user) return false;
-      if (user.role === ROLES.ADMIN || user.role === ROLES.EDITOR) return true;
+      if (user.role === ROLES.ADMIN) return true;
       return { id: { equals: user.id } };
     },
     create: () => true,
-    update: ({ req: { user } }) => {
-      if (!user) return false;
-      if (user.role === ROLES.ADMIN) return true;
-      return { id: { equals: user.id } };
-    },
-    delete: ({ req: { user } }) => {
-      if (!user) return false;
-      if (user.role === ROLES.ADMIN) return true;
-      return { id: { equals: user.id } };
-    },
+    update: ({ req: { user } }) => Boolean(user && user.role === ROLES.ADMIN),
+    delete: ({ req: { user } }) => Boolean(user && user.role === ROLES.ADMIN),
   },
   hooks: {
     beforeChange: [

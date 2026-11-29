@@ -141,14 +141,17 @@ export default function SortingVisualizer({
             const isSwapping = isActive && visualState.swapping;
             const isSelected = selectedIndices.includes(idx);
 
-            let bgColor = '#e5e7eb';
+            const isDefaultBar =
+              !isSwapping && !isPivot && !isSelected && !isActive && !isSorted && !isDiscarded;
+
+            let bgColor = 'rgba(156, 163, 175, 0.35)';
             if (isSwapping) bgColor = '#f97316';
             else if (isPivot)
               bgColor = '#a855f7'; // Purple for pivot
             else if (isSelected) bgColor = '#8b5cf6';
             else if (isActive) bgColor = '#269984';
             else if (isSorted) bgColor = '#4ade80';
-            else if (isDiscarded) bgColor = '#d1d5db';
+            else if (isDiscarded) bgColor = 'rgba(156, 163, 175, 0.25)';
 
             return (
               <motion.div
@@ -170,7 +173,7 @@ export default function SortingVisualizer({
                 onClick={onBarClick && !disabled ? () => onBarClick(idx) : undefined}
                 className={`flex-1 min-w-[12px] sm:min-w-[20px] max-w-[60px] min-h-[20px] rounded-t-xl relative group shadow-sm ${
                   onBarClick && !disabled ? 'cursor-pointer hover:brightness-110' : ''
-                } ${!isActive && !isSorted && !isSelected && !isDiscarded ? 'dark:bg-white/10' : ''}`}
+                } ${isDefaultBar ? 'dark:bg-white/10' : ''}`}
                 style={{ height: `${(item.val / maxVal) * 80}%` }}
               >
                 {/* Value Badge */}

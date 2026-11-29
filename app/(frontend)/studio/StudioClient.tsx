@@ -191,7 +191,7 @@ export function getLocalizedStr(val: unknown, lang: SupportedLang = 'hu'): strin
   if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
     const obj = val as Record<string, unknown>;
     const target = obj[lang];
-    if (typeof target === 'string' && target.trim()) return target;
+    if (typeof target === 'string') return target;
     // Fallback: hu -> en -> ro -> any non-empty
     if (typeof obj.hu === 'string' && obj.hu.trim()) return obj.hu;
     if (typeof obj.en === 'string' && obj.en.trim()) return obj.en;

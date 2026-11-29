@@ -596,13 +596,18 @@ export const useAlgorithmStore = create<AlgorithmState>()(
           points: 0,
         };
         const history = current.confidenceResults || {};
+        // Preserve initial confidence rating if the phase already recorded a first-attempt failure
+        const nextRating =
+          current.phaseResults?.[phaseId] === 'fail' && history[phaseId]
+            ? history[phaseId]
+            : rating;
         set({
           courseProgress: {
             ...courseProgress,
             [courseId]: {
               ...current,
               lastConfidenceRating: rating,
-              confidenceResults: { ...history, [phaseId]: rating },
+              confidenceResults: { ...history, [phaseId]: nextRating },
               lastActivityAt: new Date().toISOString(),
             },
           },
@@ -617,12 +622,14 @@ export const useAlgorithmStore = create<AlgorithmState>()(
           points: 0,
         };
         const results = current.phaseResults || {};
+        // Keep initial 'fail' so end-of-course misconception/doubt analytics remain accurate
+        const nextResult = results[phaseId] === 'fail' ? 'fail' : result;
         set({
           courseProgress: {
             ...courseProgress,
             [courseId]: {
               ...current,
-              phaseResults: { ...results, [phaseId]: result },
+              phaseResults: { ...results, [phaseId]: nextResult },
               lastActivityAt: new Date().toISOString(),
             },
           },
@@ -644,12 +651,16 @@ export const useAlgorithmStore = create<AlgorithmState>()(
         const existingMap = current.phasePoints || {};
         const oldEarned = existingMap[phaseId]?.earned || 0;
 
-        // If it was already completed but missing from map, we assume it contributed 0 to our total
-        // OR we treat it as new points. Since we want to be smart:
-        const nextPhasePoints = { ...existingMap, [phaseId]: data };
+        // Retries after a failed attempt cannot earn first-try Mastery bonus points above max
+        const effectiveData =
+          current.phaseResults?.[phaseId] === 'fail'
+            ? { ...data, earned: Math.min(data.earned, data.max) }
+            : data;
+
+        const nextPhasePoints = { ...existingMap, [phaseId]: effectiveData };
 
         // Smart addition: Only add the DIFFERENCE to the total
-        const diff = data.earned - oldEarned;
+        const diff = effectiveData.earned - oldEarned;
         const nextPoints = Math.max(0, (current.points || 0) + diff);
 
         set({

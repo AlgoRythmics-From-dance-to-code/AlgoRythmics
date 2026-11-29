@@ -165,28 +165,31 @@ export default function OrderingComponent({ phase, courseId, onMistake }: Orderi
           }}
           className="space-y-3"
         >
-          {items.map((item, idx) => (
-            <Reorder.Item
-              key={item.id}
-              data-mascot-anchor={`order-item-${idx}`}
-              value={item}
-              className={`flex items-center gap-4 p-4 sm:p-5 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition-all ${
-                showFeedback
-                  ? evaluation?.category === 'mastery' || evaluation?.category === 'lucky'
-                    ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
-                    : 'border-rose-500/50 bg-rose-50/50 dark:bg-rose-950/20'
-                  : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 hover:border-[#269984]/40 shadow-sm hover:shadow-md'
-              }`}
-            >
-              <div className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-white/10 flex items-center justify-center font-bold text-xs text-gray-500 dark:text-gray-400 shrink-0">
-                {idx + 1}
-              </div>
-              <GripVertical className="w-5 h-5 text-gray-400 shrink-0" />
-              <span className="font-bold text-sm sm:text-base text-gray-800 dark:text-gray-100 flex-1">
-                {item.text}
-              </span>
-            </Reorder.Item>
-          ))}
+          {items.map((item, idx) => {
+            const isItemCorrect = item.text.trim() === (initialItems[idx]?.text ?? '').trim();
+            return (
+              <Reorder.Item
+                key={item.id}
+                data-mascot-anchor={`order-item-${idx}`}
+                value={item}
+                className={`flex items-center gap-4 p-4 sm:p-5 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition-all ${
+                  showFeedback
+                    ? isItemCorrect
+                      ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
+                      : 'border-rose-500/50 bg-rose-50/50 dark:bg-rose-950/20'
+                    : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 hover:border-[#269984]/40 shadow-sm hover:shadow-md'
+                }`}
+              >
+                <div className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-white/10 flex items-center justify-center font-bold text-xs text-gray-500 dark:text-gray-400 shrink-0">
+                  {idx + 1}
+                </div>
+                <GripVertical className="w-5 h-5 text-gray-400 shrink-0" />
+                <span className="font-bold text-sm sm:text-base text-gray-800 dark:text-gray-100 flex-1">
+                  {item.text}
+                </span>
+              </Reorder.Item>
+            );
+          })}
         </Reorder.Group>
       </div>
 

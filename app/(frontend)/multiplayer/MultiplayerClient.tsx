@@ -226,7 +226,7 @@ export default function MultiplayerClient() {
             onSelectMode={handleSelectMode}
             onSelectControl={handleSelectControl}
             onSetTeamSize={handleSetTeamSize}
-            onJoinRoom={joinRoomWithCode}
+            onJoinRoom={(code) => joinRoomWithCode(code, playerName, playerColor)}
             onAddBot={addBot}
             onRemovePlayer={removePlayer}
             onStart={startGame}
@@ -250,19 +250,7 @@ export default function MultiplayerClient() {
       {room.status === 'completed' && room.stats && (
         <PostMatchModal
           stats={room.stats}
-          onRestart={() => {
-            const nextRoom: MultiplayerRoomState = {
-              ...room,
-              status: 'lobby',
-              array: [],
-              activeIndices: [0, 1],
-              stats: undefined,
-              lastActionMessage: 'Új táncverseny indítása...',
-              version: (room.version || 1) + 1,
-            };
-            setRoom(nextRoom);
-            broadcastState(nextRoom);
-          }}
+          onRestart={() => startGame()}
           onBackToLobby={() => {
             const nextRoom: MultiplayerRoomState = {
               ...room,

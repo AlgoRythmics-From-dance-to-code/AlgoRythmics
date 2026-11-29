@@ -629,6 +629,7 @@ export default function CoursePlayer({
 
   const handleConfirmRestart = () => {
     if (modalMode === 'restart') {
+      resetFutureProgressFrom(0);
       resetCourseProgress(course.slug);
       setActivePhaseIndex(0);
       setIsFinished(false);

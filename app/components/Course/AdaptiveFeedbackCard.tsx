@@ -115,22 +115,26 @@ export default function AdaptiveFeedbackCard({
       {evaluation.selectedAnswerText &&
         evaluation.correctAnswerText &&
         evaluation.selectedAnswerText !== evaluation.correctAnswerText && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-montserrat p-3 rounded-xl bg-white/60 dark:bg-white/5 border border-gray-100 dark:border-white/10">
+          <div
+            className={`grid grid-cols-1 ${!evaluation.canRetry ? 'sm:grid-cols-2' : ''} gap-2 text-xs font-montserrat p-3 rounded-xl bg-white/60 dark:bg-white/5 border border-gray-100 dark:border-white/10`}
+          >
             <div className="flex flex-col gap-0.5 text-rose-600 dark:text-rose-400">
               <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
                 {t('confidence.your_choice') || 'A te válaszod:'}
               </span>
               <span className="font-semibold">{evaluation.selectedAnswerText}</span>
             </div>
-            <div className="flex flex-col gap-0.5 text-emerald-600 dark:text-emerald-400">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                {t('confidence.correct_choice') || 'A helyes válasz:'}
-              </span>
-              <span className="font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {evaluation.correctAnswerText}
-              </span>
-            </div>
+            {!evaluation.canRetry && (
+              <div className="flex flex-col gap-0.5 text-emerald-600 dark:text-emerald-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                  {t('confidence.correct_choice') || 'A helyes válasz:'}
+                </span>
+                <span className="font-semibold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {evaluation.correctAnswerText}
+                </span>
+              </div>
+            )}
           </div>
         )}
 

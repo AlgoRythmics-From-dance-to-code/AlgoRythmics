@@ -213,7 +213,7 @@ export default function Header() {
             {/* Language Selection Menu */}
             {langDropdownOpen && (
               <div
-                className="absolute top-full right-0 mt-2 w-32 bg-white rounded-lg shadow-xl overflow-hidden py-1 border border-gray-100"
+                className="absolute top-full right-0 mt-2 w-32 bg-white dark:bg-[#161616] rounded-lg shadow-xl overflow-hidden py-1 border border-gray-100 dark:border-white/10"
                 role="menu"
               >
                 {languages.map((lang) => (
@@ -227,10 +227,10 @@ export default function Header() {
                       trackGlobalEvent('language_switched', { from: oldLocale, to: lang.code });
                       router.refresh();
                     }}
-                    className={`w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-50 transition-colors ${
+                    className={`w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors ${
                       locale === lang.code
-                        ? 'bg-gray-50 font-bold text-[var(--brand-teal)]'
-                        : 'text-gray-700'
+                        ? 'bg-gray-50 dark:bg-white/10 font-bold text-[var(--brand-teal)]'
+                        : 'text-gray-700 dark:text-gray-200'
                     }`}
                   >
                     <Image
@@ -275,13 +275,13 @@ export default function Header() {
               </button>
 
               {profileDropdownOpen && (
-                <div className="absolute top-full right-0 mt-2 w-52 bg-white rounded-xl shadow-2xl overflow-hidden py-2 border border-blue-50/50 transform origin-top-right transition-all animate-in fade-in zoom-in duration-200">
+                <div className="absolute top-full right-0 mt-2 w-52 bg-white dark:bg-[#161616] rounded-xl shadow-2xl overflow-hidden py-2 border border-blue-50/50 dark:border-white/10 transform origin-top-right transition-all animate-in fade-in zoom-in duration-200">
                   <Link
                     href={ROUTES.PROFILE}
                     onClick={() => setProfileDropdownOpen(false)}
-                    className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-blue-50/50 transition-colors group"
+                    className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-blue-50/50 dark:hover:bg-white/5 transition-colors group"
                   >
-                    <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center group-hover:bg-blue-100 transition-colors">
+                    <div className="w-8 h-8 rounded-full bg-blue-50 dark:bg-teal-500/15 flex items-center justify-center group-hover:bg-blue-100 dark:group-hover:bg-teal-500/25 transition-colors">
                       <UserIcon className="w-4 h-4 text-[#269984]" />
                     </div>
                     <span className="font-montserrat text-sm font-semibold">
@@ -292,12 +292,12 @@ export default function Header() {
                   <Link
                     href={ROUTES.LEADERBOARD}
                     onClick={() => setProfileDropdownOpen(false)}
-                    className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-amber-50/60 transition-colors group"
+                    className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-amber-50/60 dark:hover:bg-white/5 transition-colors group"
                   >
-                    <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center group-hover:bg-amber-100 transition-colors">
+                    <div className="w-8 h-8 rounded-full bg-amber-50 dark:bg-amber-500/15 flex items-center justify-center group-hover:bg-amber-100 dark:group-hover:bg-amber-500/25 transition-colors">
                       <Trophy className="w-4 h-4 text-amber-500" />
                     </div>
-                    <span className="font-montserrat text-sm font-semibold group-hover:text-amber-700">
+                    <span className="font-montserrat text-sm font-semibold group-hover:text-amber-700 dark:group-hover:text-amber-400">
                       {t('nav.leaderboard')}
                     </span>
                   </Link>
@@ -307,12 +307,12 @@ export default function Header() {
                       <Link
                         href={ROUTES.STUDIO}
                         onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-emerald-50/60 transition-colors group"
+                        className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-emerald-50/60 dark:hover:bg-white/5 transition-colors group"
                       >
-                        <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center group-hover:bg-emerald-100 transition-colors">
-                          <GraduationCap className="w-4 h-4 text-emerald-600" />
+                        <div className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-500/15 flex items-center justify-center group-hover:bg-emerald-100 dark:group-hover:bg-emerald-500/25 transition-colors">
+                          <GraduationCap className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         </div>
-                        <span className="font-montserrat text-sm font-semibold text-emerald-700">
+                        <span className="font-montserrat text-sm font-semibold text-emerald-700 dark:text-emerald-400">
                           {locale === 'en'
                             ? 'Teacher Studio'
                             : locale === 'ro'
@@ -324,9 +324,9 @@ export default function Header() {
                       <Link
                         href={ROUTES.ADMIN_STATISTICS}
                         onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-teal-50/60 transition-colors group"
+                        className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-teal-50/60 dark:hover:bg-white/5 transition-colors group"
                       >
-                        <div className="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center group-hover:bg-teal-100 transition-colors">
+                        <div className="w-8 h-8 rounded-full bg-teal-50 dark:bg-teal-500/15 flex items-center justify-center group-hover:bg-teal-100 dark:group-hover:bg-teal-500/25 transition-colors">
                           <BarChart3 className="w-4 h-4 text-[#269984]" />
                         </div>
                         <span className="font-montserrat text-sm font-semibold text-[#269984]">
@@ -348,12 +348,12 @@ export default function Header() {
                         <Link
                           href={ROUTES.ALGORITHM_STATISTICS}
                           onClick={() => setProfileDropdownOpen(false)}
-                          className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-purple-50/60 transition-colors group"
+                          className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-purple-50/60 dark:hover:bg-white/5 transition-colors group"
                         >
-                          <div className="w-8 h-8 rounded-full bg-purple-50 flex items-center justify-center group-hover:bg-purple-100 transition-colors">
-                            <Zap className="w-4 h-4 text-purple-600" />
+                          <div className="w-8 h-8 rounded-full bg-purple-50 dark:bg-purple-500/15 flex items-center justify-center group-hover:bg-purple-100 dark:group-hover:bg-purple-500/25 transition-colors">
+                            <Zap className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                           </div>
-                          <span className="font-montserrat text-sm font-semibold text-purple-600">
+                          <span className="font-montserrat text-sm font-semibold text-purple-600 dark:text-purple-400">
                             {locale === 'en'
                               ? 'Algorithm Statistics'
                               : locale === 'ro'
@@ -367,12 +367,12 @@ export default function Header() {
                         <Link
                           href="/api/auth/sso?redirect=/admin"
                           onClick={() => setProfileDropdownOpen(false)}
-                          className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-purple-50/60 transition-colors group"
+                          className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-purple-50/60 dark:hover:bg-white/5 transition-colors group"
                         >
-                          <div className="w-8 h-8 rounded-full bg-purple-50 flex items-center justify-center group-hover:bg-purple-100 transition-colors">
-                            <Shield className="w-4 h-4 text-purple-600" />
+                          <div className="w-8 h-8 rounded-full bg-purple-50 dark:bg-purple-500/15 flex items-center justify-center group-hover:bg-purple-100 dark:group-hover:bg-purple-500/25 transition-colors">
+                            <Shield className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                           </div>
-                          <span className="font-montserrat text-sm font-semibold text-purple-600">
+                          <span className="font-montserrat text-sm font-semibold text-purple-600 dark:text-purple-400">
                             Admin Panel
                           </span>
                         </Link>
@@ -380,7 +380,7 @@ export default function Header() {
                     </>
                   )}
 
-                  <div className="h-px bg-gray-100 my-1 mx-4" />
+                  <div className="h-px bg-gray-100 dark:bg-white/10 my-1 mx-4" />
                   <button
                     onClick={async () => {
                       setProfileDropdownOpen(false);
@@ -393,9 +393,9 @@ export default function Header() {
                       }
                       window.location.href = ROUTES.LOGIN;
                     }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-red-600 hover:bg-red-50 transition-colors group"
+                    className="w-full flex items-center gap-3 px-4 py-3 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors group"
                   >
-                    <div className="w-8 h-8 rounded-full bg-red-50 flex items-center justify-center group-hover:bg-red-100 transition-colors">
+                    <div className="w-8 h-8 rounded-full bg-red-50 dark:bg-red-500/15 flex items-center justify-center group-hover:bg-red-100 dark:group-hover:bg-red-500/25 transition-colors">
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         className="w-4 h-4"

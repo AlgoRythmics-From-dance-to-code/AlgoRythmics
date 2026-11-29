@@ -32,7 +32,6 @@ const RACING_ALGORITHMS = [
   { id: 'merge-sort', nameKey: 'algorithms.list.merge-sort.name', complexity: 'O(n log n)' },
   { id: 'quick-sort', nameKey: 'algorithms.list.quick-sort.name', complexity: 'O(n log n)' },
   { id: 'heap-sort', nameKey: 'algorithms.list.heap-sort.name', complexity: 'O(n log n)' },
-  { id: 'bogosort', nameKey: 'algorithms.list.bogosort.name', complexity: 'O(n! · n)' },
 ];
 
 export default function BigOClient() {

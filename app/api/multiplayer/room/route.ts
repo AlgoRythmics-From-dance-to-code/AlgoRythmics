@@ -345,8 +345,27 @@ export async function POST(request: Request) {
         );
       }
 
-      // 2. Non-host participant authorization: cannot remove players from the roster
+      // 2. Non-host participant authorization: cannot remove players, change room config, or promote a host
       if (!isCallerHost) {
+        if (
+          roomState.mode !== existingRecord.state.mode ||
+          roomState.teamSize !== existingRecord.state.teamSize
+        ) {
+          return NextResponse.json(
+            { error: 'Forbidden: Only the host can change room configuration' },
+            { status: 403 },
+          );
+        }
+        if (
+          !incomingPlayers
+            .filter((p: Player) => p.isHost)
+            .every((p: Player) => p.id === existingHost?.id)
+        ) {
+          return NextResponse.json(
+            { error: 'Forbidden: Non-host participants cannot promote a host' },
+            { status: 403 },
+          );
+        }
         for (const existingPlayer of existingRecord.state.players) {
           if (!incomingPlayers.some((p: Player) => p.id === existingPlayer.id)) {
             return NextResponse.json(
@@ -413,7 +432,9 @@ export async function POST(request: Request) {
       record.state.players = record.state.players.map((p) =>
         p.id === playerId ? { ...p, x, y } : p,
       );
+      record.state.version = (record.state.version || 0) + 1;
       record.lastUpdated = Date.now();
+      broadcastRoomUpdate(cleanRoomId, record.state);
       return NextResponse.json({ success: true });
     }
 

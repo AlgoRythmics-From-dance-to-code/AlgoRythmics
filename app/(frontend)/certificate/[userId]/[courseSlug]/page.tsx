@@ -83,11 +83,16 @@ function CertificatePageContent() {
     if (effectiveToken) {
       shareUrl.searchParams.set('token', effectiveToken);
     }
-    navigator.clipboard.writeText(shareUrl.toString()).then(() => {
-      setCopied(true);
-      toast.success(tr('certificate_page.copy_link', 'Certificate link copied to clipboard!'));
-      setTimeout(() => setCopied(false), 2500);
-    });
+    navigator.clipboard
+      .writeText(shareUrl.toString())
+      .then(() => {
+        setCopied(true);
+        toast.success(
+          tr('profile.certificates.copied_toast', 'Certificate link copied to clipboard!'),
+        );
+        setTimeout(() => setCopied(false), 2500);
+      })
+      .catch(() => {});
   };
 
   const handlePrint = () => {

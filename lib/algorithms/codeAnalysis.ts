@@ -351,31 +351,189 @@ interface PreparedExecution {
   initialInput: number[];
 }
 
+/**
+ * Finds the matching closing parenthesis index starting from an opening `(` at `openIdx`,
+ * skipping string/template literals and single/multi-line comments inside the header.
+ */
+function findMatchingParen(code: string, openIdx: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIdx; i < code.length; i++) {
+    const ch = code[i];
+    const next = code[i + 1];
+    if (quote) {
+      if (ch === '\\') {
+        i++;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      const nl = code.indexOf('\n', i + 2);
+      if (nl === -1) return -1;
+      i = nl;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = code.indexOf('*/', i + 2);
+      if (end === -1) return -1;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Splits a `for (...)` header into its 3 `;`-separated parts only at top-level parenthesis depth.
+ */
+function splitTopLevelForHeader(inner: string): [string, string, string] | null {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: string | null = null;
+
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
+    else if (ch === ';' && depth === 0) {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+      if (parts.length === 2) {
+        parts.push(inner.slice(start));
+        return [parts[0], parts[1], parts[2]];
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Injects loop-count guards into `while (...)` and `for (...; ...; ...)` headers safely
+ * even when conditions or step expressions contain nested function calls.
+ */
+function injectLoopHeaderGuards(code: string, whileGuard: string): string {
+  let out = '';
+  let i = 0;
+  let quote: string | null = null;
+
+  while (i < code.length) {
+    const ch = code[i];
+    const next = code[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < code.length) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      const nl = code.indexOf('\n', i + 2);
+      if (nl === -1) {
+        out += code.slice(i);
+        break;
+      }
+      out += code.slice(i, nl + 1);
+      i = nl + 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      const end = code.indexOf('*/', i + 2);
+      if (end === -1) {
+        out += code.slice(i);
+        break;
+      }
+      out += code.slice(i, end + 2);
+      i = end + 2;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      out += ch;
+      i++;
+      continue;
+    }
+
+    const prevOk = i === 0 || !/[a-zA-Z0-9_$]/.test(code[i - 1]);
+    if (prevOk && (code.startsWith('while', i) || code.startsWith('for', i))) {
+      const kw = code.startsWith('while', i) ? 'while' : 'for';
+      const afterKwIdx = i + kw.length;
+      if (afterKwIdx < code.length && !/[a-zA-Z0-9_$]/.test(code[afterKwIdx])) {
+        let parenIdx = afterKwIdx;
+        while (parenIdx < code.length && /\s/.test(code[parenIdx])) parenIdx++;
+        if (code[parenIdx] === '(') {
+          const closeIdx = findMatchingParen(code, parenIdx);
+          if (closeIdx !== -1) {
+            const inner = code.slice(parenIdx + 1, closeIdx);
+            if (kw === 'while') {
+              const cond = inner.trim() || 'true';
+              out += `while (${whileGuard} && (${cond}))`;
+              i = closeIdx + 1;
+              continue;
+            }
+            const forParts = splitTopLevelForHeader(inner);
+            if (forParts) {
+              const [init, cond, step] = forParts;
+              const cleanCond = cond.trim() || 'true';
+              out += `for (${init}; (++__loopCount <= 10000 ? (${cleanCond}) : (() => { throw new Error("Végtelen ciklus észlelve! Kérlek ellenőrizd a feltételeket."); })()); ${step})`;
+              i = closeIdx + 1;
+              continue;
+            }
+          }
+        }
+      }
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
+}
+
 function prepareExecution(userCode: string, algorithmId: string): PreparedExecution {
   const testArray = [5, 2, 9, 1, 5, 6, -3, 8];
   const expected = [...testArray].sort((a, b) => a - b);
 
   // Safety: Inject loop and recursion limiter to prevent hangs (even on braceless loops or recursion)
-  let safeCode = userCode;
   const loopLimiter = `if (++__loopCount > 10000) throw new Error("Végtelen ciklus vagy túl mély rekurzió észlelve! Kérlek ellenőrizd a leállási feltételeket.");`;
-
-  // 1. Guard braceless while/for loops by injecting condition check inside the loop header or body
   const whileGuard = `((++__loopCount <= 10000) ? true : (() => { throw new Error("Végtelen ciklus vagy túl mély rekurzió észlelve! Kérlek ellenőrizd a leállási feltételeket."); })())`;
-  safeCode = safeCode.replace(/\bwhile\s*\(([^)]+)\)/g, `while (${whileGuard} && ($1))`);
 
-  // 2. Insert limiter inside opening braces of for, do, function, and arrow function blocks
+  // 1. Safely guard while(...) and for(...;...;...) headers with balanced-paren scanning
+  let safeCode = injectLoopHeaderGuards(userCode, whileGuard);
+
+  // 2. Insert limiter inside opening braces of do, function, and arrow function blocks
   safeCode = safeCode.replace(
-    /(for\s*\([^)]*\)\s*\{|do\s*\{|function\s+[a-zA-Z_$][\w$]*\s*\([^)]*\)\s*\{|=>\s*\{)/g,
+    /(do\s*\{|function\s+[a-zA-Z_$][\w$]*\s*\([^)]*\)\s*\{|=>\s*\{)/g,
     `$1 ${loopLimiter}`,
-  );
-
-  // 3. Also guard braceless for(init; cond; step) by wrapping the condition expression
-  safeCode = safeCode.replace(
-    /\bfor\s*\(([^;]*);([^;]*);([^)]*)\)/g,
-    (_match, init, cond, step) => {
-      const cleanCond = cond.trim() || 'true';
-      return `for (${init}; (++__loopCount <= 10000 ? (${cleanCond}) : (() => { throw new Error("Végtelen ciklus észlelve! Kérlek ellenőrizd a feltételeket."); })()); ${step})`;
-    },
   );
 
   const fnMap: Record<string, string> = {

@@ -65,10 +65,9 @@ export default function QueensControl({ n, algorithmId, onMistake }: QueensContr
         {
           controlMistakes: mistakes,
           controlBestScore: partialScore,
-          controlCompleted: true, // we reached an end-state
-          controlCompletedAt: new Date().toISOString(),
+          controlCompleted: progressRef.current?.controlCompleted ?? false,
         },
-        true,
+        false,
       );
 
       // Force immediate sync on stuck

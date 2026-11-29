@@ -218,8 +218,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           const existingUser = existing.docs[0] as unknown as PayloadUser;
           const updateData: Record<string, unknown> = {};
 
-          // Always update provider info to the latest one used
-          updateData.authProvider = account.provider as PayloadUser['authProvider'];
+          // Only link/update provider info without breaking existing verified email accounts
+          if (!existingUser._verified || !existingUser.authProvider) {
+            updateData.authProvider = account.provider as PayloadUser['authProvider'];
+          }
           updateData.authProviderId = account.providerAccountId;
 
           if (user.image && user.image !== existingUser.imageUrl) {
@@ -227,6 +229,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
           if (!existingUser._verified) {
             updateData._verified = true;
+            // Invalidate any pre-registered unverified password to prevent pre-account takeover
+            updateData.password = `social_${randomUUID()}`;
           }
           // Only sync name if current names are empty/null to preserve manual edits
           if (!existingUser.firstName && firstName) {

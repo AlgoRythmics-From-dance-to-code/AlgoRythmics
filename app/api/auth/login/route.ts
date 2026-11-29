@@ -1,7 +1,7 @@
 import { getPayloadInstance } from '../../../../lib/payload';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { APP_CONFIG } from '../../../../lib/constants';
+import { APP_CONFIG, ROLES } from '../../../../lib/constants';
 import logger from '../../../../lib/logger';
 import { getT } from '../../../../lib/i18n-server';
 
@@ -24,7 +24,8 @@ export async function POST(req: Request) {
       data: { email, password },
     });
 
-    if (result.token) {
+    const userRole = (result.user as { role?: string } | undefined)?.role;
+    if (result.token && (userRole === ROLES.ADMIN || userRole === ROLES.EDITOR)) {
       const expiration = remember
         ? APP_CONFIG.TOKEN_EXPIRATION_REMEMBER_ME
         : APP_CONFIG.TOKEN_EXPIRATION_DEFAULT;

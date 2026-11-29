@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, lazy, Suspense, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense, useMemo, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useLocale } from '../../../i18n/LocaleProvider';
@@ -33,7 +33,10 @@ const EMPTY_PROGRESS: Readonly<Partial<AlgorithmProgress>> = Object.freeze({});
 
 export default function AlgorithmDetailClient({ id }: { id: string }) {
   const { t, getRaw } = useLocale();
-  const [activeView, setActiveView] = useState<string>('Video');
+  const matchingVideo = VIDEOS.find((v) => v.id.startsWith(id));
+  const [activeView, setActiveView] = useState<string>(() =>
+    matchingVideo ? 'Video' : 'Animation',
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingTab, setPendingTab] = useState<string | null>(null);
 
@@ -72,7 +75,6 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
     };
   }, [id, t, getRaw]);
 
-  const matchingVideo = VIDEOS.find((v) => v.id.startsWith(id));
   const algoHasFullContent = hasFullContent(id);
 
   // Optimized Selectors to avoid full store re-renders
@@ -83,10 +85,11 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
 
   // Available views for this algorithm
   const availableViews = useMemo(() => {
-    if (hasFullContent(id)) return ['Video', 'Animation', 'Control', 'Create', 'Alive'] as const;
-    // For now, algorithms not in registry only have Video and Animation
-    return ['Video', 'Animation'] as const;
-  }, [id]);
+    const views: string[] = hasFullContent(id)
+      ? ['Video', 'Animation', 'Control', 'Create', 'Alive']
+      : ['Video', 'Animation'];
+    return matchingVideo ? views : views.filter((v) => v !== 'Video');
+  }, [id, matchingVideo]);
 
   const getViewStatus = useCallback(
     (view: string) => {
@@ -182,13 +185,16 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
     }
   };
 
-  // Auto-mark as done if all available steps are completed
+  // Auto-mark as done only when transitioning from incomplete -> all tabs finished
   const allTabsFinished = useMemo(() => {
     return availableViews.every((v: string) => getViewStatus(v).completed);
   }, [availableViews, getViewStatus]);
+  const prevAllTabsFinishedRef = useRef(false);
 
   useEffect(() => {
-    if (allTabsFinished && availableViews.length > 0 && !completed) {
+    const wasFinished = prevAllTabsFinishedRef.current;
+    prevAllTabsFinishedRef.current = allTabsFinished;
+    if (!wasFinished && allTabsFinished && availableViews.length > 0 && !completed) {
       toggleCompleted(id);
     }
   }, [id, allTabsFinished, completed, toggleCompleted, availableViews.length]);
@@ -429,11 +435,12 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
 
         {(() => {
           const currentGuides = getRaw(`algorithms.guides.${activeView.toLowerCase()}`);
-          let displaySteps = Array.isArray(currentGuides) ? currentGuides : data.steps;
-
-          if (activeView === 'Video' && displaySteps.length > 0) {
-            displaySteps = displaySteps.slice(1);
-          }
+          const displaySteps =
+            activeView === 'Video'
+              ? data.steps
+              : Array.isArray(currentGuides)
+                ? currentGuides
+                : data.steps;
 
           if (displaySteps.length === 0) return null;
 

@@ -289,16 +289,12 @@ function CodeMode({
           score: analysis.score,
         });
 
-        const meetsCompletionThreshold = analysis.score >= 50;
-        const isNewlyCompleted = meetsCompletionThreshold && !progress?.aliveCompleted;
-
         updateProgress({
-          aliveCompleted: meetsCompletionThreshold || (progress?.aliveCompleted ?? false),
+          aliveCompleted: progress?.aliveCompleted ?? false,
           aliveLastCode: code,
           aliveBestScore: bestScore,
           aliveCodeSubmissions: attemptNum,
           aliveLastActivityAt: new Date().toISOString(),
-          ...(isNewlyCompleted ? { aliveCompletedAt: new Date().toISOString() } : {}),
         });
       }
     } finally {

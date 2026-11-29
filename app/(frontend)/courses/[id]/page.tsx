@@ -10,12 +10,12 @@ import { getOpenRouterConfig } from '../../../../lib/ai/aiSettingsHelper';
 import { auth } from '../../../../auth';
 
 export default async function CourseDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const session = await auth();
   if (!session) {
-    redirect('/login?reason=login_required');
+    redirect(`/login?reason=login_required&callbackUrl=${encodeURIComponent(`/courses/${id}`)}`);
   }
 
-  const { id } = await params;
   const locale = await getServerLocale();
 
   let docs: CourseCollectionDoc[] = [];

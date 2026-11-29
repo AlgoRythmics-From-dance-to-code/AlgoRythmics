@@ -1407,40 +1407,6 @@ export function useMultiplayerEngine(initialRoomId?: string): {
     [broadcastState, localPlayerId, playTone],
   );
 
-  // Auto-step when both active dancers are AI bots
-  useEffect(() => {
-    if (room.status !== 'playing' || !isHost) return;
-    const idxA = room.activeIndices[0];
-    const idxB = room.activeIndices[1];
-    if (idxA === undefined || idxB === undefined) return;
-
-    const pA = room.players.find((p) => p.currentSlot === idxA);
-    const pB = room.players.find((p) => p.currentSlot === idxB);
-
-    if (pA?.isBot && pB?.isBot) {
-      const timer = setTimeout(() => {
-        const valA = room.array[idxA];
-        const valB = room.array[idxB];
-        if (valA !== undefined && valB !== undefined) {
-          if (valA > valB) {
-            executeSwap(idxA, idxB, pA.id);
-          } else {
-            executeCompare(idxA, idxB, pA.id);
-          }
-        }
-      }, 1200);
-      return () => clearTimeout(timer);
-    }
-  }, [
-    executeCompare,
-    executeSwap,
-    isHost,
-    room.activeIndices,
-    room.array,
-    room.players,
-    room.status,
-  ]);
-
   // 📍 Confirm Arrival at Physical Position in Classroom Line
   const confirmPosition = useCallback(
     (targetPlayerId?: string) => {
