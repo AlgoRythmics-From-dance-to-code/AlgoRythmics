@@ -2,7 +2,8 @@
 
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HelpCircle, RotateCcw } from 'lucide-react';
+import { HelpCircle, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { useAnalytics } from '../../hooks/useAnalytics';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { getCodeTemplate, type BlankSlot } from '../../../lib/algorithms/codeTemplates';
@@ -16,8 +17,17 @@ interface CodeExerciseProps {
   onMistake?: () => void;
 }
 
+function normalizeBlankAnswer(val: string): string {
+  return val
+    .trim()
+    .replace(/\s*([=<>!+\-*/%&|,;()[\]{}.:])\s*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 export default function CodeExercise({ algorithmId, onMistake }: CodeExerciseProps) {
   const { t } = useLocale();
+  const { status: sessionStatus } = useSession();
   const { trackEvent, updateProgress } = useAnalytics(algorithmId, 'create');
 
   const template = useMemo(() => getCodeTemplate(algorithmId), [algorithmId]);
@@ -70,12 +80,35 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
   const startTime = useRef(Date.now());
   const lastTickRef = useRef(Date.now());
   const { resetAlgorithmProgressTab } = useAlgorithmStore();
+  const prevAlgoIdRef = useRef(algorithmId);
+
+  React.useEffect(() => {
+    if (prevAlgoIdRef.current !== algorithmId) {
+      prevAlgoIdRef.current = algorithmId;
+      const initial: Record<
+        string,
+        { value: string; isCorrect: boolean | null; attempts: number }
+      > = {};
+      if (template) {
+        for (const blank of template.blanks) {
+          initial[blank.id] = { value: '', isCorrect: null, attempts: 0 };
+        }
+      }
+      setBlankStates(initial);
+      setActiveBlank(null);
+      setActiveWrongOptions({});
+      setIsComplete(false);
+      setMistakes(0);
+      setHelpActive(false);
+      startTime.current = Date.now();
+      lastTickRef.current = Date.now();
+    }
+  }, [algorithmId, template]);
 
   // Track spent time on unmount
   React.useEffect(() => {
-    const componentLastTick = lastTickRef.current;
     return () => {
-      const delta = Date.now() - componentLastTick;
+      const delta = Date.now() - lastTickRef.current;
       const currentTotal =
         useAlgorithmStore.getState().algorithmProgress[algorithmId]?.createTotalTimeMs || 0;
       updateProgress({
@@ -133,6 +166,7 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
         simulation,
       ],
     ),
+    isComplete,
   );
 
   // Check a single blank
@@ -144,7 +178,7 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
       const state = blankStates[blankId];
       const valToCheck = customValue !== undefined ? customValue : state.value;
       const trimmed = valToCheck.trim();
-      const isCorrect = trimmed.toLowerCase() === blank.answer.toLowerCase();
+      const isCorrect = normalizeBlankAnswer(valToCheck) === normalizeBlankAnswer(blank.answer);
 
       setBlankStates((prev) => ({
         ...prev,
@@ -227,6 +261,84 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
       algorithmId,
     ],
   );
+
+  // Validate all filled, unvalidated blanks at once
+  const checkAllBlanks = useCallback(() => {
+    if (!template || isComplete) return;
+
+    const nextStates = { ...blankStates };
+    let wrongCount = 0;
+
+    for (const blank of template.blanks) {
+      const st = nextStates[blank.id];
+      if (!st || st.isCorrect !== null || !st.value.trim()) continue;
+
+      const isCorrect = normalizeBlankAnswer(st.value) === normalizeBlankAnswer(blank.answer);
+      nextStates[blank.id] = {
+        ...st,
+        isCorrect,
+        attempts: st.attempts + 1,
+      };
+
+      trackEvent('create_blank_attempt', {
+        blankId: blank.id,
+        typed: st.value.trim(),
+        correct: isCorrect,
+        answer: blank.answer,
+      });
+
+      if (!isCorrect) {
+        wrongCount++;
+      }
+    }
+
+    setBlankStates(nextStates);
+
+    if (wrongCount > 0) {
+      const nextMistakes = mistakesRef.current + wrongCount;
+      setMistakes(nextMistakes);
+      updateProgress({ createMistakes: nextMistakes });
+      onMistake?.();
+    }
+
+    const allCorrect = template.blanks.every((b) => nextStates[b.id]?.isCorrect === true);
+    if (allCorrect) {
+      setIsComplete(true);
+      setActiveBlank(null);
+      const elapsed = Date.now() - startTime.current;
+      const firstTryCorrect = Object.values(nextStates).reduce(
+        (count, s) => count + (s.isCorrect && s.attempts === 1 ? 1 : 0),
+        0,
+      );
+
+      trackEvent('create_complete', {
+        helpUsed: helpActive,
+        timeMs: elapsed,
+        blanksCorrectFirst: firstTryCorrect,
+        totalBlanks,
+      });
+      updateProgress({
+        createCompleted: true,
+        createHelpUsed: helpActive,
+        createBlanksCorrectFirst: firstTryCorrect,
+        createBlanksTotal: totalBlanks,
+        createMistakes: wrongCount > 0 ? mistakesRef.current + wrongCount : mistakesRef.current,
+        createAttempts:
+          (useAlgorithmStore.getState().algorithmProgress[algorithmId]?.createAttempts || 0) + 1,
+        createCompletedAt: new Date().toISOString(),
+      });
+    }
+  }, [
+    template,
+    isComplete,
+    blankStates,
+    trackEvent,
+    updateProgress,
+    onMistake,
+    helpActive,
+    totalBlanks,
+    algorithmId,
+  ]);
 
   if (!template) {
     return (
@@ -314,27 +426,41 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
     setBlankStates(initial);
     setMistakes(0);
     startTime.current = Date.now();
+    lastTickRef.current = Date.now();
     setIsComplete(false);
     setHelpActive(false);
     setActiveWrongOptions({});
     trackEvent('create_reset');
 
-    // 1. Reset progress in the store
+    // 1. Reset progress in the store and flush analytics buffer so stale completion cannot overwrite reset
     resetAlgorithmProgressTab(algorithmId, 'create');
+    updateProgress(
+      {
+        createCompleted: false,
+        createHelpUsed: false,
+        createAttempts: 0,
+        createBlanksCorrectFirst: 0,
+        createMistakes: 0,
+        createCompletedAt: null,
+      },
+      true,
+    );
 
-    // 2. Immediate Sync to Backend
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [algorithmId]: store.algorithmProgress[algorithmId],
-        },
-      }),
-    }).catch((err) => console.error('[Create] Failed to sync reset:', err));
+    // 2. Immediate Sync to Backend when authenticated
+    if (sessionStatus === 'authenticated') {
+      const store = useAlgorithmStore.getState();
+      fetch('/api/account/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          completedIds: store.completedIds,
+          visualizerProgress: store.visualizerProgress,
+          algorithmProgress: {
+            [algorithmId]: store.algorithmProgress[algorithmId],
+          },
+        }),
+      }).catch((err) => console.error('[Create] Failed to sync reset:', err));
+    }
   };
 
   // Render code line with blanks
@@ -371,15 +497,20 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
                     value={state.value}
                     onChange={(e) => handleBlankChange(blankId, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(e, blankId)}
+                    onBlur={() => {
+                      if (state.value.trim().length > 0 && state.isCorrect === null) {
+                        checkBlank(blankId);
+                      }
+                    }}
                     onFocus={() => setActiveBlank(blankId)}
                     placeholder={blank.placeholder}
                     disabled={state.isCorrect === true}
                     className={`inline-block font-mono text-sm px-2 py-0.5 rounded-lg border-2 transition-all outline-none min-w-[60px] ${
                       state.isCorrect === true
-                        ? 'border-green-500 bg-green-500/10 text-green-700 dark:text-green-400'
+                        ? 'border-green-500 bg-green-500/15 text-green-300'
                         : state.isCorrect === false
-                          ? 'border-red-500 bg-red-500/10 text-red-700 dark:text-red-400 animate-[shake_0.3s_ease-in-out]'
-                          : 'border-[#269984]/30 bg-white dark:bg-[#151515] text-black dark:text-white focus:border-[#269984]'
+                          ? 'border-red-500 bg-red-500/15 text-red-300 animate-[shake_0.3s_ease-in-out]'
+                          : 'border-[#269984]/40 bg-[#151515] text-white placeholder:text-gray-500 focus:border-[#269984]'
                     }`}
                     style={{ width: `${blank.widthCh + 2}ch` }}
                   />
@@ -407,6 +538,22 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
           {t('create.title')}
         </h3>
         <div className="flex items-center gap-3">
+          {!isComplete && (
+            <button
+              data-mascot-anchor="create-check-btn"
+              type="button"
+              onClick={checkAllBlanks}
+              disabled={
+                !Object.values(blankStates).some(
+                  (s) => s.value.trim().length > 0 && s.isCorrect === null,
+                )
+              }
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl font-montserrat font-bold text-xs bg-[#269984] text-white hover:bg-[#1f7a6a] disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-sm"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              {t('create.check')}
+            </button>
+          )}
           {!helpActive && (
             <button
               data-mascot-anchor="create-help-btn"
@@ -522,7 +669,7 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
 
         {/* Live Simulation Sandbox Column */}
         <div data-mascot-anchor="create-simulation" className="lg:col-span-5 flex flex-col gap-4">
-          <LiveSandboxVisualizer simulation={simulation} />
+          <LiveSandboxVisualizer simulation={simulation} algorithmId={algorithmId} />
         </div>
       </div>
 

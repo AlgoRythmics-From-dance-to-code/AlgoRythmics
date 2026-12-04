@@ -36,9 +36,10 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
   const eventBuffer = useRef<LearningEvent[]>([]);
   const progressBuffer = useRef<Partial<AlgorithmProgress>>({});
 
-  // Timers
+  // Timers & mount status
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   // --- EVENTS FLUSH ---
   const flushEvents = useCallback(() => {
@@ -229,7 +230,11 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
       lastEventTime.current = now;
       eventBuffer.current.push(event);
 
-      scheduleEventFlush();
+      if (!isMountedRef.current) {
+        syncFlushAll();
+      } else {
+        scheduleEventFlush();
+      }
     },
     [
       algorithmId,
@@ -237,6 +242,7 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
       tab,
       isAuth,
       scheduleEventFlush,
+      syncFlushAll,
       summarizeProgressSnapshot,
       getCoarseUserAgent,
     ],
@@ -257,7 +263,13 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
       // Buffer the backend update
       progressBuffer.current = { ...progressBuffer.current, ...updates };
 
-      if (syncNow) {
+      if (!isMountedRef.current) {
+        if (progressFlushTimer.current) {
+          clearTimeout(progressFlushTimer.current);
+          progressFlushTimer.current = null;
+        }
+        syncFlushAll();
+      } else if (syncNow) {
         if (progressFlushTimer.current) {
           clearTimeout(progressFlushTimer.current);
           progressFlushTimer.current = null;
@@ -267,7 +279,14 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
         scheduleProgressFlush();
       }
     },
-    [algorithmId, isAuth, updateAlgorithmProgress, scheduleProgressFlush, flushProgress],
+    [
+      algorithmId,
+      isAuth,
+      updateAlgorithmProgress,
+      scheduleProgressFlush,
+      flushProgress,
+      syncFlushAll,
+    ],
   );
 
   // Tab Lifecycle (mount/unmount)
@@ -292,6 +311,8 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
 
   // Page visibility & unload handlers - best practice for mobile & modern browsers
   useEffect(() => {
+    isMountedRef.current = true;
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         syncFlushAll();
@@ -306,11 +327,12 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      isMountedRef.current = false;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      clearScheduledTimers();
+      syncFlushAll();
     };
-  }, [syncFlushAll, clearScheduledTimers]);
+  }, [syncFlushAll]);
 
   return {
     trackEvent,

@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     const payload = await getPayloadInstance();
     const result = await payload.find({
       collection: 'users',
-      where: { email: { equals: session.user.email } },
+      where: { email: { equals: session.user.email.trim().toLowerCase() } },
       limit: 1,
       depth: 0,
     });

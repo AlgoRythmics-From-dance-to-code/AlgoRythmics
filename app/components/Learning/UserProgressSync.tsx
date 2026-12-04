@@ -54,6 +54,7 @@ export default function UserProgressSync() {
   const isInitialMount = useRef(true);
   const isHydrating = useRef(false);
   const hydratedUserIdRef = useRef<string | null>(null);
+  const prevStatusRef = useRef<string>(status);
   const lastSynced = useRef({ ids: '', progress: '', algorithm: '', course: '' });
 
   // Do not sync on auth pages or while loading
@@ -63,9 +64,12 @@ export default function UserProgressSync() {
     pathname?.includes('/forgot-password') ||
     pathname?.includes('/reset-password');
 
-  // 0. Cleanup on Logout: Clear the store when the user logs out
+  // 0. Cleanup on Logout: Clear the store ONLY when transitioning from authenticated to unauthenticated
   useEffect(() => {
-    if (status === 'unauthenticated') {
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = status;
+
+    if (prevStatus === 'authenticated' && status === 'unauthenticated') {
       clearStore();
       lastSynced.current = { ids: '', progress: '', algorithm: '', course: '' };
       isInitialMount.current = true;
@@ -128,7 +132,15 @@ export default function UserProgressSync() {
 
   // 2. Persistent Sync Logic
   const syncProgress = useCallback(async () => {
-    if (status !== 'authenticated' || isHydrating.current || isAuthPage) return;
+    if (
+      status !== 'authenticated' ||
+      isHydrating.current ||
+      isAuthPage ||
+      !sessionUserId ||
+      hydratedUserIdRef.current !== sessionUserId
+    ) {
+      return;
+    }
 
     const currentIds = JSON.stringify(completedIds);
     const currentProgress = JSON.stringify(visualizerProgress);
@@ -182,6 +194,7 @@ export default function UserProgressSync() {
     courseProgress,
     status,
     isAuthPage,
+    sessionUserId,
     clearStore,
   ]);
 
@@ -209,7 +222,15 @@ export default function UserProgressSync() {
   // 4. Lifecycle Sync: Immediate persistence on tab closure
   useEffect(() => {
     const handleExit = () => {
-      if (status !== 'authenticated' || isAuthPage) return;
+      if (
+        status !== 'authenticated' ||
+        isAuthPage ||
+        isHydrating.current ||
+        !sessionUserId ||
+        hydratedUserIdRef.current !== sessionUserId
+      ) {
+        return;
+      }
 
       const currentIds = JSON.stringify(completedIds);
       const currentProgress = JSON.stringify(visualizerProgress);
@@ -263,7 +284,15 @@ export default function UserProgressSync() {
       window.removeEventListener('beforeunload', handleExit);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [completedIds, visualizerProgress, algorithmProgress, courseProgress, status, isAuthPage]);
+  }, [
+    completedIds,
+    visualizerProgress,
+    algorithmProgress,
+    courseProgress,
+    status,
+    isAuthPage,
+    sessionUserId,
+  ]);
 
   return null;
 }

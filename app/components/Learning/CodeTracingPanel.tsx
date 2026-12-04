@@ -49,6 +49,10 @@ export default function CodeTracingPanel({
   const lines =
     lang === 'javascript' && codeDef.javascript ? codeDef.javascript : codeDef.pseudocode;
   const hasJs = !!codeDef.javascript;
+  const effectiveHighlightLine =
+    lang === 'javascript' && codeDef.jsLineMap && highlightLine
+      ? (codeDef.jsLineMap[highlightLine] ?? highlightLine)
+      : highlightLine;
 
   return (
     <div
@@ -102,7 +106,7 @@ export default function CodeTracingPanel({
         <div className="flex flex-col gap-0.5">
           {lines.map((line, idx) => {
             const lineNum = idx + 1;
-            const isHighlighted = highlightLine === lineNum;
+            const isHighlighted = effectiveHighlightLine === lineNum;
 
             return (
               <motion.div

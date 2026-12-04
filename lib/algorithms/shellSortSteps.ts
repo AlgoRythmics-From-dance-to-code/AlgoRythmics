@@ -27,9 +27,11 @@ export function generateShellSortSteps(initialValues: number[]): SortStep[] {
 
   let comparisons = 0;
   let swapCount = 0;
+  let passIndex = -1;
   const n = arr.length;
 
   for (let gap = Math.floor(n / 2); gap > 0; gap = Math.floor(gap / 2)) {
+    passIndex++;
     result.push({
       array: [...arr],
       activeIndices: [],
@@ -38,7 +40,7 @@ export function generateShellSortSteps(initialValues: number[]): SortStep[] {
       description: `Current gap: ${gap}`,
       comparisons,
       swapCount,
-      pass: gap,
+      pass: passIndex,
       highlightLine: 2,
       variables: {
         gap,
@@ -61,7 +63,7 @@ export function generateShellSortSteps(initialValues: number[]): SortStep[] {
           description: `Comparing elements with gap ${gap}: ${arr[j - gap].val} and ${arr[j].val}`,
           comparisons,
           swapCount,
-          pass: gap,
+          pass: passIndex,
           highlightLine: 6,
           variables: {
             gap,
@@ -90,7 +92,7 @@ export function generateShellSortSteps(initialValues: number[]): SortStep[] {
             description: `Swapping ${arr[j].val} ↔ ${arr[j - gap].val}`,
             comparisons,
             swapCount,
-            pass: gap,
+            pass: passIndex,
             highlightLine: 7,
             variables: {
               gap,
@@ -118,7 +120,7 @@ export function generateShellSortSteps(initialValues: number[]): SortStep[] {
     descriptionKey: 'visualizer.sorted_complete',
     comparisons,
     swapCount,
-    pass: 0,
+    pass: Math.max(0, passIndex),
     highlightLine: 10,
     variables: {
       comparisons,

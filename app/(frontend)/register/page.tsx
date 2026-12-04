@@ -14,12 +14,13 @@ import LoadingOverlay from '../../components/LoadingOverlay';
  */
 const clearAuthCookies = () => {
   if (typeof document === 'undefined') return;
+  const targets = new Set(['algorythmics-admin-token', 'auth_remember_me']);
   const cookies = document.cookie.split(';');
   for (let i = 0; i < cookies.length; i++) {
     const cookie = cookies[i];
     const eqPos = cookie.indexOf('=');
     const name = eqPos > -1 ? cookie.slice(0, eqPos).trim() : cookie.trim();
-    if (name.includes('auth') || name.includes('token') || name.includes('session')) {
+    if (targets.has(name)) {
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;`;
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Lax;`;
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Strict;`;
@@ -181,18 +182,22 @@ export default function RegisterPage() {
                   {t('register.subtitle')}
                 </p>
 
-                <form onSubmit={handleSubmit}>
+                <form onSubmit={handleSubmit} noValidate>
                   {/* Name fields */}
                   <div className="flex flex-col sm:flex-row gap-4 mb-4">
                     <div className="flex-1">
-                      <label className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm">
+                      <label
+                        htmlFor="register-first-name"
+                        className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm"
+                      >
                         {t('register.first_name_label')}
                       </label>
                       <input
+                        id="register-first-name"
                         type="text"
                         value={firstName}
                         onChange={(e) => setFirstName(e.target.value)}
-                        className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.firstName ? 'border-red-500' : ''}`}
+                        className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.firstName ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                         placeholder={t('register.first_name_placeholder')}
                       />
                       {errors.firstName && (
@@ -200,14 +205,18 @@ export default function RegisterPage() {
                       )}
                     </div>
                     <div className="flex-1">
-                      <label className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm">
+                      <label
+                        htmlFor="register-last-name"
+                        className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm"
+                      >
                         {t('register.last_name_label')}
                       </label>
                       <input
+                        id="register-last-name"
                         type="text"
                         value={lastName}
                         onChange={(e) => setLastName(e.target.value)}
-                        className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.lastName ? 'border-red-500' : ''}`}
+                        className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.lastName ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                         placeholder={t('register.last_name_placeholder')}
                       />
                       {errors.lastName && (
@@ -218,14 +227,18 @@ export default function RegisterPage() {
 
                   {/* Email */}
                   <div className="mb-4">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm">
+                    <label
+                      htmlFor="register-email"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm"
+                    >
                       {t('register.email_label')}
                     </label>
                     <input
+                      id="register-email"
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.email ? 'border-red-500' : ''}`}
+                      className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.email ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                       placeholder={t('register.email_placeholder')}
                     />
                     {errors.email && (
@@ -235,14 +248,18 @@ export default function RegisterPage() {
 
                   {/* Password */}
                   <div className="mb-4">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm">
+                    <label
+                      htmlFor="register-password"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm"
+                    >
                       {t('register.password_label')}
                     </label>
                     <input
+                      id="register-password"
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.password ? 'border-red-500' : ''}`}
+                      className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.password ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                       placeholder={t('register.password_placeholder')}
                     />
                     {errors.password && (
@@ -252,14 +269,18 @@ export default function RegisterPage() {
 
                   {/* Confirm Password */}
                   <div className="mb-4">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm">
+                    <label
+                      htmlFor="register-confirm-password"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-1 text-xs sm:text-sm"
+                    >
                       {t('register.confirm_password_label')}
                     </label>
                     <input
+                      id="register-confirm-password"
                       type="password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.confirmPassword ? 'border-red-500' : ''}`}
+                      className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.confirmPassword ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                       placeholder={t('register.confirm_password_placeholder')}
                     />
                     {errors.confirmPassword && (
@@ -285,8 +306,7 @@ export default function RegisterPage() {
                                 <Link
                                   key={i}
                                   href="/terms"
-                                  className="font-bold underline md:no-underline md:hover:underline"
-                                  style={{ color: '#36D6BA' }}
+                                  className="font-bold underline md:no-underline md:hover:underline text-[#1D8A76] dark:text-[#36D6BA]"
                                 >
                                   {t('register.terms_link')}
                                 </Link>
@@ -297,8 +317,7 @@ export default function RegisterPage() {
                                 <Link
                                   key={i}
                                   href="/privacy"
-                                  className="font-bold underline md:no-underline md:hover:underline"
-                                  style={{ color: '#36D6BA' }}
+                                  className="font-bold underline md:no-underline md:hover:underline text-[#1D8A76] dark:text-[#36D6BA]"
                                 >
                                   {t('register.privacy_link')}
                                 </Link>
@@ -328,8 +347,7 @@ export default function RegisterPage() {
                   {t('register.already_have_account')}{' '}
                   <Link
                     href="/login"
-                    className="font-bold hover:underline"
-                    style={{ color: '#36D6BA' }}
+                    className="font-bold hover:underline text-[#1D8A76] dark:text-[#36D6BA]"
                   >
                     {t('register.login_link')}
                   </Link>

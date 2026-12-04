@@ -5,6 +5,8 @@
 export const APP_CONFIG = {
   NAME: 'AlgoRythmics',
   BASE_URL:
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.AUTH_URL ||
     process.env.NEXTAUTH_URL ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000'),
   COOKIE_TOKEN_NAME: 'algorythmics-admin-token',
@@ -22,7 +24,6 @@ export const ROUTES = {
   ALGORITHMS: '/algorithms',
   BIG_O: '/big-o',
   COURSES: '/courses',
-  MULTIPLAYER: '/multiplayer',
   FORGOT_PASSWORD: '/forgot-password',
   RESET_PASSWORD: '/reset-password',
   LEADERBOARD: '/leaderboard',

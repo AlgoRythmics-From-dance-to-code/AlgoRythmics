@@ -164,10 +164,14 @@ function ResetPasswordForm() {
 
           <form onSubmit={handleSubmit}>
             <div className="mb-6">
-              <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm sm:text-base">
+              <label
+                htmlFor="reset-new-password"
+                className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm sm:text-base"
+              >
                 {t('login.reset_password_new_password_label')}
               </label>
               <input
+                id="reset-new-password"
                 type="password"
                 required
                 value={password}
@@ -178,10 +182,14 @@ function ResetPasswordForm() {
             </div>
 
             <div className="mb-8">
-              <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm sm:text-base">
+              <label
+                htmlFor="reset-confirm-password"
+                className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm sm:text-base"
+              >
                 {t('login.reset_password_confirm_password_label')}
               </label>
               <input
+                id="reset-confirm-password"
                 type="password"
                 required
                 value={confirmPassword}

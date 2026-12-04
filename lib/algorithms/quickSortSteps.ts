@@ -83,59 +83,63 @@ export function generateQuickSortSteps(initialValues: number[]): SortStep[] {
 
       if (arr[j].val < pivot.val) {
         i++;
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-        swapCount++;
+        if (i !== j) {
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+          swapCount++;
 
-        result.push({
-          array: [...arr],
-          activeIndices: [i, j],
-          swapping: true,
-          sortedIndices: [...sorted],
-          description: `Moving smaller element to the left: Swapping ${arr[i].val} ↔ ${arr[j].val}`,
-          comparisons,
-          swapCount,
-          pass: 0,
-          pivotIndex: high,
-          highlightLine: 7,
-          variables: {
-            low,
-            high,
-            pivot: pivot.val,
-            i,
-            j,
-            'arr[i]': arr[i].val,
-            'arr[j]': arr[j].val,
+          result.push({
+            array: [...arr],
+            activeIndices: [i, j],
+            swapping: true,
+            sortedIndices: [...sorted],
+            description: `Moving smaller element to the left: Swapping ${arr[i].val} ↔ ${arr[j].val}`,
             comparisons,
-            swaps: swapCount,
-          },
-        });
+            swapCount,
+            pass: 0,
+            pivotIndex: high,
+            highlightLine: 7,
+            variables: {
+              low,
+              high,
+              pivot: pivot.val,
+              i,
+              j,
+              'arr[i]': arr[i].val,
+              'arr[j]': arr[j].val,
+              comparisons,
+              swaps: swapCount,
+            },
+          });
+        }
       }
     }
 
-    [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
-    swapCount++;
+    if (i + 1 !== high) {
+      [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+      swapCount++;
 
-    result.push({
-      array: [...arr],
-      activeIndices: [i + 1, high],
-      swapping: true,
-      sortedIndices: [...sorted],
-      description: `Placing pivot into its final position: Swapping ${arr[i + 1].val} ↔ ${arr[high].val}`,
-      comparisons,
-      swapCount,
-      pass: 0,
-      pivotIndex: i + 1,
-      highlightLine: 8,
-      variables: {
-        low,
-        high,
-        pivotIndex: i + 1,
-        pivot: arr[i + 1].val,
-        'arr[i+1]': arr[i + 1].val,
+      result.push({
+        array: [...arr],
+        activeIndices: [i + 1, high],
+        swapping: true,
+        sortedIndices: [...sorted],
+        description: `Placing pivot into its final position: Swapping ${arr[i + 1].val} ↔ ${arr[high].val}`,
         comparisons,
-        swaps: swapCount,
-      },
-    });
+        swapCount,
+        pass: 0,
+        pivotIndex: i + 1,
+        highlightLine: 8,
+        variables: {
+          low,
+          high,
+          pivotIndex: i + 1,
+          pivot: arr[i + 1].val,
+          'arr[i+1]': arr[i + 1].val,
+          comparisons,
+          swaps: swapCount,
+        },
+      });
+    }
 
     sorted.push(i + 1);
     return i + 1;

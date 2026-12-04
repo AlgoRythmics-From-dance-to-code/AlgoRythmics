@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSession } from 'next-auth/react';
 import SortingVisualizer from './SortingVisualizer';
 import QueensVisualizer from './QueensVisualizer';
 import VisualizerControls from './VisualizerControls';
@@ -22,6 +23,7 @@ interface AlgorithmVisualizerProps {
  * - Custom Input & Presets (sorted, reverse, nearly sorted, duplicates, random, target selector)
  */
 export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
+  const { status: sessionStatus } = useSession();
   const {
     visualizerProgress,
     updateVisualizerProgress,
@@ -40,14 +42,6 @@ export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
   );
   const [targetValue, setTargetValue] = useState<number | undefined>(undefined);
 
-  // Sync array when algorithm ID changes
-  useEffect(() => {
-    if (algoDef) {
-      setArrayValues(algoDef.defaultArray);
-      setTargetValue(undefined);
-    }
-  }, [algoDef]);
-
   const [currentStep, setCurrentStep] = useState(initialProgress.step);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(initialProgress.speed);
@@ -56,6 +50,23 @@ export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
     progressRef.current = algorithmProgress[id];
   }, [algorithmProgress, id]);
   const startTime = useRef(Date.now());
+
+  // Sync array & playback state when algorithm ID changes
+  const prevIdRef = useRef(id);
+  useEffect(() => {
+    if (prevIdRef.current !== id) {
+      prevIdRef.current = id;
+      const saved = useAlgorithmStore.getState().visualizerProgress[id] || { step: 0, speed: 1 };
+      setCurrentStep(saved.step);
+      setSpeed(saved.speed);
+      setIsPlaying(false);
+      startTime.current = Date.now();
+    }
+    if (algoDef) {
+      setArrayValues(algoDef.defaultArray);
+      setTargetValue(undefined);
+    }
+  }, [id, algoDef]);
 
   // Pre-calculate all steps for the current array & target
   const steps = useMemo(() => {
@@ -136,26 +147,35 @@ export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
       {
         animationCompleted: false,
         animationCompletedAt: null,
+        animationPlayCount: 0,
         animationTotalTimeMs: currentTotal + spentMs,
       },
       true, // syncNow
     );
 
-    // 2. Immediate Sync to Backend
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [id]: store.algorithmProgress[id],
-        },
-      }),
-    }).catch((err) => console.error('[Animation] Failed to sync reset:', err));
+    // 2. Immediate Sync to Backend when authenticated
+    if (sessionStatus === 'authenticated') {
+      const store = useAlgorithmStore.getState();
+      fetch('/api/account/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          completedIds: store.completedIds,
+          visualizerProgress: store.visualizerProgress,
+          algorithmProgress: {
+            [id]: store.algorithmProgress[id],
+          },
+        }),
+      }).catch((err) => console.error('[Animation] Failed to sync reset:', err));
+    }
 
     startTime.current = Date.now();
+  };
+
+  const replay = () => {
+    setCurrentStep(0);
+    setIsPlaying(false);
+    trackEvent('animation_replay');
   };
 
   const handlePlayPause = () => {
@@ -169,9 +189,16 @@ export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
     trackEvent('animation_speed_change', { speed: s });
   };
 
-  // Track animation completion
+  // Track animation completion only on false -> true transition (not on mount or session hydration)
+  const prevFinishedRef = useRef<boolean>(isFinished);
+  const prevCompletionIdRef = useRef<string>(id);
   useEffect(() => {
-    if (isFinished && currentStep > 0) {
+    if (prevCompletionIdRef.current !== id) {
+      prevCompletionIdRef.current = id;
+      prevFinishedRef.current = isFinished;
+      return;
+    }
+    if (!prevFinishedRef.current && isFinished && currentStep > 0) {
       trackEvent('animation_complete', {
         totalSteps: steps.length,
         comparisons: steps[currentStep]?.comparisons,
@@ -184,13 +211,18 @@ export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
           (useAlgorithmStore.getState().algorithmProgress[id]?.animationPlayCount || 0) + 1,
       });
     }
+    prevFinishedRef.current = isFinished;
   }, [isFinished, currentStep, steps, trackEvent, updateProgress, id]);
 
   // Autoplay
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
-    if (isPlaying && currentStep < steps.length - 1) {
-      timer = setTimeout(stepForward, 800 / speed);
+    if (isPlaying) {
+      if (currentStep < steps.length - 1) {
+        timer = setTimeout(stepForward, 800 / speed);
+      } else {
+        setIsPlaying(false);
+      }
     }
     return () => clearTimeout(timer);
   }, [isPlaying, currentStep, stepForward, speed, steps.length]);
@@ -232,7 +264,7 @@ export default function AlgorithmVisualizer({ id }: AlgorithmVisualizerProps) {
             onPlayPause={handlePlayPause}
             onStepForward={stepForward}
             onStepBackward={stepBackward}
-            onReset={reset}
+            onReset={isFinished ? replay : reset}
             isPlaying={isPlaying}
             isFinished={isFinished}
             speed={speed}

@@ -64,12 +64,17 @@ export default function QueensVisualizer({
               onClick={onCellClick && !disabled ? () => onCellClick(row, col) : undefined}
               className={`
                 relative flex items-center justify-center rounded-sm transition-colors duration-200
-                ${isDark ? 'bg-gray-400 dark:bg-gray-700' : 'bg-gray-200 dark:bg-gray-600'}
+                ${
+                  isTestingCell
+                    ? isConflict
+                      ? 'bg-red-500 text-white'
+                      : 'bg-[#269984] text-white'
+                    : isDark
+                      ? 'bg-gray-400 dark:bg-gray-700'
+                      : 'bg-gray-200 dark:bg-gray-600'
+                }
                 ${onCellClick && !disabled ? 'cursor-pointer hover:ring-2 hover:ring-purple-400' : ''}
               `}
-              animate={{
-                backgroundColor: isTestingCell ? (isConflict ? '#ef4444' : '#269984') : undefined,
-              }}
             >
               {/* Queen Icon */}
               <AnimatePresence>

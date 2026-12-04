@@ -60,7 +60,7 @@ export const Users: CollectionConfig = {
       if (user.role === ROLES.ADMIN) return true;
       return { id: { equals: user.id } };
     },
-    create: () => true,
+    create: ({ req: { user } }) => Boolean(user && user.role === ROLES.ADMIN),
     update: ({ req: { user } }) => Boolean(user && user.role === ROLES.ADMIN),
     delete: ({ req: { user } }) => Boolean(user && user.role === ROLES.ADMIN),
   },
@@ -80,11 +80,38 @@ export const Users: CollectionConfig = {
       },
     ],
     beforeLogin: [
-      async ({ user }) => {
+      async ({ user, context }) => {
+        if (context?.isPasswordReset) {
+          return user;
+        }
         if (user && user.role === ROLES.USER && !user._verified) {
           throw new Error('Ellenőrizze az e-mail címét a belépéshez!');
         }
         return user;
+      },
+    ],
+    beforeDelete: [
+      async ({ req, id }) => {
+        const dependentCollections = [
+          'algorithm-progress',
+          'course-progress',
+          'learning-events',
+          'bug-reports',
+          'search-analytics',
+        ] as const;
+
+        for (const collection of dependentCollections) {
+          try {
+            await req.payload.delete({
+              collection,
+              where: { user: { equals: id } },
+              overrideAccess: true,
+              req,
+            });
+          } catch (err) {
+            logger.warn({ userId: id, collection, error: err }, 'User beforeDelete cleanup failed');
+          }
+        }
       },
     ],
   },

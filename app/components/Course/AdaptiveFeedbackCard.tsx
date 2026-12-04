@@ -106,7 +106,9 @@ export default function AdaptiveFeedbackCard({
         {evaluation.bonusPoints > 0 && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-montserrat font-black text-xs">
             <Sparkles className="w-3.5 h-3.5 fill-current" />
-            <span>+{evaluation.bonusPoints} Bónusz XP</span>
+            <span>
+              {t('confidence.bonus_xp').replace('{points}', String(evaluation.bonusPoints))}
+            </span>
           </div>
         )}
       </div>

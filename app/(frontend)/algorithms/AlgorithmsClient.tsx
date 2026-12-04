@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
 import Link from 'next/link';
-import { Search, Grid2X2, X, BarChart3, Activity, ArrowRight, Smile, Users } from 'lucide-react';
+import { Search, Grid2X2, X, BarChart3, Activity, ArrowRight, Smile } from 'lucide-react';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { ALGORITHMS, ROUTES } from '../../../lib/constants';
 import AlgorithmCard from '../../components/AlgorithmCard';
@@ -57,7 +57,7 @@ export default function AlgorithmsClient() {
 
   // Filter logic
   const filteredAlgorithms = useMemo(() => {
-    const query = searchQuery.toLowerCase();
+    const query = searchQuery.trim().toLowerCase();
     return ALGORITHMS.filter((algo) => {
       const matchesCategory = activeCategory === 'all' || algo.category === activeCategory;
 
@@ -177,28 +177,30 @@ export default function AlgorithmsClient() {
             </p>
 
             {/* Learning Progress Indicator */}
-            <div className="flex items-center gap-2 mt-5 animate-in fade-in slide-in-from-left-6 duration-1000">
-              <div className="h-1.5 w-32 bg-gray-100 dark:bg-white/5 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#269984] transition-all duration-700"
-                  style={{ width: `${(completedIds.length / ALGORITHMS.length) * 100}%` }}
-                />
-              </div>
-              <span className="text-[10px] sm:text-xs font-montserrat font-bold text-[#269984] uppercase tracking-wider">
-                {completedIds.length} / {ALGORITHMS.length} {t('common.completed') || 'Completed'}
-              </span>
-            </div>
+            {(() => {
+              const validCompletedCount = completedIds.filter((cid) =>
+                ALGORITHMS.some((a) => a.id === cid),
+              ).length;
+              const pct = Math.min(100, (validCompletedCount / ALGORITHMS.length) * 100);
+              return (
+                <div className="flex items-center gap-2 mt-5 animate-in fade-in slide-in-from-left-6 duration-1000">
+                  <div className="h-1.5 w-32 bg-gray-100 dark:bg-white/5 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#269984] transition-all duration-700"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] sm:text-xs font-montserrat font-bold text-[#269984] uppercase tracking-wider">
+                    {validCompletedCount} / {ALGORITHMS.length}{' '}
+                    {t('common.completed') || 'Completed'}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {isAuthenticated && (
             <div className="flex flex-wrap items-center gap-3 flex-shrink-0 animate-in fade-in slide-in-from-right-4 duration-1000">
-              <Link
-                href={ROUTES.MULTIPLAYER}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-400 hover:to-emerald-500 text-white font-montserrat font-bold text-xs sm:text-sm shadow-md shadow-teal-500/20 transition-all active:scale-95 duration-300"
-              >
-                <Users className="w-4 h-4" />
-                Multiplayer Aréna
-              </Link>
               <Link
                 href={ROUTES.BIG_O}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#269984]/10 hover:bg-[#269984]/20 border border-[#269984]/25 text-[#269984] hover:text-[#269984] font-montserrat font-bold text-xs sm:text-sm shadow-sm transition-all active:scale-95 duration-300"
@@ -229,7 +231,7 @@ export default function AlgorithmsClient() {
             >
               {/* The Sliding Pill */}
               <div
-                className="absolute h-[calc(100%-8px)] bg-[#269984] rounded-xl transition-all duration-300 ease-out -z-10 shadow-sm"
+                className="absolute h-[calc(100%-8px)] bg-[#269984] rounded-xl transition-all duration-300 ease-out z-0 shadow-sm"
                 style={{
                   left: pillStyle.left,
                   width: pillStyle.width,
@@ -321,7 +323,7 @@ export default function AlgorithmsClient() {
             </p>
             <button
               onClick={resetFilters}
-              className="bg-[#269984] hover:bg-[#1f7a6a] text-white px-6 py-2.5 rounded-xl font-montserrat font-bold text-sm transition-all active:scale-95 shadow-lg shadow-[#269984]/20"
+              className="mt-6 bg-[#269984] hover:bg-[#1f7a6a] text-white px-6 py-2.5 rounded-xl font-montserrat font-bold text-sm transition-all active:scale-95 shadow-lg shadow-[#269984]/20"
             >
               {t('algorithms.empty.clearFilters')}
             </button>

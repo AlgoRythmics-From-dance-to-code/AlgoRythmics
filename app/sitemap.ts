@@ -1,6 +1,7 @@
 import { MetadataRoute } from 'next';
-import { getPayloadInstance } from '../lib/payload';
 import { ALGORITHMS } from '../lib/constants';
+
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.algo-rythmics.com';
@@ -21,32 +22,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  // Dynamic Public Courses from Payload
-  let courseRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const payload = await getPayloadInstance();
-    const result = await payload.find({
-      collection: 'courses',
-      where: {
-        visibility: { not_equals: 'private' },
-      },
-      limit: 100,
-      depth: 0,
-      select: {
-        slug: true,
-        updatedAt: true,
-      },
-    });
-
-    courseRoutes = result.docs.map((doc: { slug: string; updatedAt: string }) => ({
-      url: `${baseUrl}/courses/${doc.slug}`,
-      lastModified: new Date(doc.updatedAt),
-      changeFrequency: 'monthly' as const,
-      priority: 0.9,
-    }));
-  } catch (err) {
-    console.error('Sitemap course fetch error:', err);
-  }
-
-  return [...routes, ...algorithmRoutes, ...courseRoutes];
+  return [...routes, ...algorithmRoutes];
 }

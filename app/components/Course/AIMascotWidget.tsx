@@ -397,14 +397,22 @@ export default function AIMascotWidget({
           }
         }
 
-        if (data?.rateLimited && data?.limitMessage) {
+        if (data?.rateLimited) {
           if (typeof data.cooldownRemainingSec === 'number') {
             setCooldownSec(data.cooldownRemainingSec);
           }
+          const rateMsg =
+            data.limitMessage ||
+            data.error ||
+            (locale === 'en'
+              ? 'Please wait a moment before asking again.'
+              : locale === 'ro'
+                ? 'Te rugăm să aștepți un moment înainte de a întreba din nou.'
+                : 'Kérlek várj egy pillanatot a következő kérdés előtt!');
           if (queryText) {
-            setChatHistory((prev) => [...prev, { role: 'assistant', content: data.limitMessage }]);
+            setChatHistory((prev) => [...prev, { role: 'assistant', content: rateMsg }]);
           } else {
-            setMascotMessage(data.limitMessage);
+            setMascotMessage(rateMsg);
           }
           setMascotVisible(true);
           setIsMinimized(false);
@@ -413,7 +421,7 @@ export default function AIMascotWidget({
 
         if (data?.limitReached && data?.limitMessage) {
           const localHint = currentPhase.hintCopy
-            ? `\n\n💡 **Tipp:** ${currentPhase.hintCopy}`
+            ? `\n\n💡 **${t('course.mascot_tip_prefix')}** ${currentPhase.hintCopy}`
             : '';
           const combinedMsg = `${data.limitMessage}${localHint}`;
           if (queryText) {
@@ -453,7 +461,10 @@ export default function AIMascotWidget({
 
         setMascotVisible(true);
         setIsMinimized(false);
-        incrementCourseMascotInteraction(course.slug);
+        if (trigger !== 'welcome') {
+          incrementCourseMascotInteraction(course.slug);
+          onHelpedRef.current?.();
+        }
         trackEventRef.current('mascot_interaction', {
           courseId: course.slug,
           phaseId: currentPhase.phaseId,
@@ -468,7 +479,6 @@ export default function AIMascotWidget({
             : [],
           mistakesCount: currentMistakes,
         });
-        onHelpedRef.current?.();
       } catch (err) {
         if (
           (err instanceof DOMException && err.name === 'AbortError') ||
@@ -506,7 +516,10 @@ export default function AIMascotWidget({
 
           setMascotVisible(true);
           setIsMinimized(false);
-          incrementCourseMascotInteraction(course.slug);
+          if (trigger !== 'welcome') {
+            incrementCourseMascotInteraction(course.slug);
+            onHelpedRef.current?.();
+          }
           trackEventRef.current('mascot_interaction', {
             courseId: course.slug,
             phaseId: currentPhase.phaseId,
@@ -516,7 +529,20 @@ export default function AIMascotWidget({
             advice: fallbackMsg.slice(0, 300),
             mistakesCount: currentMistakes,
           });
-          onHelpedRef.current?.();
+        } else if (mode === 'ai-only') {
+          const errMsg =
+            locale === 'en'
+              ? 'The AI mascot is temporarily unavailable. Please try again shortly!'
+              : locale === 'ro'
+                ? 'Mascota AI este temporar indisponibilă. Încearcă din nou în curând!'
+                : 'Az AI kabala átmenetileg nem érhető el. Kérlek próbáld újra kicsit később!';
+          if (queryText) {
+            setChatHistory((prev) => [...prev, { role: 'assistant', content: errMsg }]);
+          } else {
+            setMascotMessage(errMsg);
+          }
+          setMascotVisible(true);
+          setIsMinimized(false);
         }
       } finally {
         if (abortControllerRef.current === controller) {
@@ -576,7 +602,7 @@ export default function AIMascotWidget({
   useEffect(() => {
     if (!isEnabled) return;
     let timer: NodeJS.Timeout;
-    const idleSeconds = Math.max(90, mascotConfig.idleTriggerSeconds || 90);
+    const idleSeconds = Math.max(15, mascotConfig.idleTriggerSeconds || 30);
 
     const resetIdleTimer = () => {
       clearTimeout(timer);
@@ -642,7 +668,7 @@ export default function AIMascotWidget({
             transition={{ type: 'spring', stiffness: 280, damping: 24 }}
             className="fixed top-0 left-0 z-[80] pointer-events-auto cursor-pointer"
             onClick={returnToDock}
-            title="Kattints ide a kabala visszahívásához a sarokba"
+            title={t('course.mascot_recall_title')}
           >
             <div className="relative group flex items-center gap-2 select-none">
               {/* Soft Static Halo (No aggressive pulsing) */}
@@ -669,7 +695,7 @@ export default function AIMascotWidget({
                   style={{ backgroundColor: mascotConfig.accentColor || '#269984' }}
                 >
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Gondolkodom...</span>
+                  <span>{t('course.mascot_thinking')}</span>
                 </div>
               ) : (
                 <div

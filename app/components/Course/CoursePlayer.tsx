@@ -46,39 +46,34 @@ function getCompletionFlag(
   progress: ReturnType<typeof useAlgorithmStore.getState>['algorithmProgress'][string],
   courseProgress: { completedPhases: string[]; firstStartedAt?: string },
   phase: CoursePhase,
+  minCompletionTimeMs?: number,
 ) {
   if (courseProgress?.completedPhases?.includes(phase.phaseId)) return true;
 
-  const courseStartStr = courseProgress?.firstStartedAt;
-  if (!courseStartStr) return false;
+  if (minCompletionTimeMs === undefined) return false;
 
-  const courseStartTime = new Date(courseStartStr).getTime();
-
-  const isCompletedAfterCourseStart = (completionTimeStr?: string | null) => {
+  const isCompletedAfterPhaseEnter = (completionTimeStr?: string | null) => {
     if (!completionTimeStr) return false;
-    return new Date(completionTimeStr).getTime() >= courseStartTime - 5000;
+    return new Date(completionTimeStr).getTime() > minCompletionTimeMs;
   };
 
   switch (phase.sourceView) {
     case 'video':
     case 'video-custom':
-      return !!progress?.videoWatched && isCompletedAfterCourseStart(progress?.videoCompletedAt);
+      return !!progress?.videoWatched && isCompletedAfterPhaseEnter(progress?.videoCompletedAt);
     case 'animation':
       return (
-        !!progress?.animationCompleted &&
-        isCompletedAfterCourseStart(progress?.animationCompletedAt)
+        !!progress?.animationCompleted && isCompletedAfterPhaseEnter(progress?.animationCompletedAt)
       );
     case 'control':
       return (
-        !!progress?.controlCompleted && isCompletedAfterCourseStart(progress?.controlCompletedAt)
+        !!progress?.controlCompleted && isCompletedAfterPhaseEnter(progress?.controlCompletedAt)
       );
     case 'create':
-      return (
-        !!progress?.createCompleted && isCompletedAfterCourseStart(progress?.createCompletedAt)
-      );
+      return !!progress?.createCompleted && isCompletedAfterPhaseEnter(progress?.createCompletedAt);
     case 'alive':
     case 'final-challenge':
-      return !!progress?.aliveCompleted && isCompletedAfterCourseStart(progress?.aliveCompletedAt);
+      return !!progress?.aliveCompleted && isCompletedAfterPhaseEnter(progress?.aliveCompletedAt);
     default:
       return false;
   }
@@ -117,6 +112,7 @@ function InfoComponent({
       }),
       [isRead, phase.infoContent],
     ),
+    !!isRead,
   );
 
   return (
@@ -128,7 +124,7 @@ function InfoComponent({
         <button
           data-mascot-anchor="info-understand-btn"
           onClick={() => {
-            const maxPoints = phase.maxPoints || 10;
+            const maxPoints = phase.maxPoints ?? 10;
             setCoursePhasePoints(courseId, phase.phaseId, {
               earned: maxPoints,
               max: maxPoints,
@@ -175,6 +171,9 @@ function QuizComponent({
       syncProgress: state.syncProgress,
     })),
   );
+  const [questionIdx, setQuestionIdx] = useState(0);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [hadAnyMistake, setHadAnyMistake] = useState(false);
   const [tentativeIdx, setTentativeIdx] = useState<number | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [confidence, setConfidence] = useState<ConfidenceLevel>('high');
@@ -183,14 +182,28 @@ function QuizComponent({
     state.courseProgress[courseId]?.completedPhases?.includes(phase.phaseId),
   );
 
+  React.useEffect(() => {
+    setQuestionIdx(0);
+    setCorrectCount(0);
+    setHadAnyMistake(false);
+    setTentativeIdx(null);
+    setSelectedIdx(null);
+    setConfidence('high');
+    setEvaluation(null);
+  }, [phase.phaseId]);
+
   const questions = phase.quiz || [];
-  const q = questions[0];
+  const q = questions[questionIdx] || questions[0];
+  const isConfidenceEnabled = phase.askConfidence !== false;
+  const isLastQuestion = questionIdx >= questions.length - 1;
 
   useReportMascotScreen(
     'quiz',
     useMemo(
       () => ({
         question: q?.question,
+        questionIndex: questionIdx,
+        totalQuestions: questions.length,
         options: q?.options,
         tentativeSelection:
           tentativeIdx !== null && q?.options ? q.options[tentativeIdx] : undefined,
@@ -202,8 +215,9 @@ function QuizComponent({
           : undefined,
         isCompleted: !!isDone,
       }),
-      [q, tentativeIdx, confidence, evaluation, isDone],
+      [q, questionIdx, questions.length, tentativeIdx, confidence, evaluation, isDone],
     ),
+    !!isDone,
   );
 
   if (!q) return null;
@@ -213,43 +227,79 @@ function QuizComponent({
     setSelectedIdx(idxToSubmit);
 
     const isCorrect = idxToSubmit === q.correctIndex;
-    const evalResult = evaluateConfidence({
+    const effectiveConfidence: ConfidenceLevel = isConfidenceEnabled ? confidence : 'medium';
+    const rawEvalResult = evaluateConfidence({
       isCorrect,
-      confidence,
-      basePoints: phase.maxPoints || 10,
+      confidence: effectiveConfidence,
+      basePoints: phase.maxPoints ?? 10,
       explanation: q.explanation,
       selectedAnswerText: q.options[idxToSubmit],
       correctAnswerText: q.options[q.correctIndex],
       hintCopy: phase.hintCopy,
       summary: phase.summary,
     });
+    const evalResult: ConfidenceEvaluationResult = isConfidenceEnabled
+      ? rawEvalResult
+      : {
+          ...rawEvalResult,
+          bonusPoints: 0,
+          scoreMultiplier: 1.0,
+        };
 
     setEvaluation(evalResult);
 
-    if (!isCorrect) onMistake?.();
-    setCoursePhaseResult(courseId, phase.phaseId, isCorrect ? 'success' : 'fail');
-    setCourseConfidenceRating(courseId, phase.phaseId, confidence);
-
-    const maxPoints = phase.maxPoints ?? 10;
-    const earned = isCorrect
-      ? Math.min(
-          maxPoints + evalResult.bonusPoints,
-          Math.round(maxPoints * evalResult.scoreMultiplier) + evalResult.bonusPoints,
-        )
-      : 0;
-
-    setCoursePhasePoints(courseId, phase.phaseId, {
-      earned,
-      max: maxPoints,
-      helpUsed: false,
-      partial: !isCorrect,
-    });
-
-    if (isCorrect || !evalResult.canRetry) {
-      markCoursePhaseComplete(courseId, phase.phaseId);
+    if (!isCorrect) {
+      onMistake?.();
+      setHadAnyMistake(true);
+      setCoursePhaseResult(courseId, phase.phaseId, 'fail');
+      if (isConfidenceEnabled) {
+        setCourseConfidenceRating(courseId, phase.phaseId, effectiveConfidence);
+      }
     }
 
-    setTimeout(() => syncProgress(), 0);
+    const nextCorrectCount = isCorrect ? correctCount + 1 : correctCount;
+    if (isCorrect) setCorrectCount(nextCorrectCount);
+
+    // Finalize phase progress only after last question (or single-question phase)
+    if (isLastQuestion) {
+      const anyMistakeInQuiz = hadAnyMistake || !isCorrect;
+      const allCorrect = nextCorrectCount === questions.length && !anyMistakeInQuiz;
+      setCoursePhaseResult(
+        courseId,
+        phase.phaseId,
+        isCorrect && !anyMistakeInQuiz ? 'success' : 'fail',
+      );
+      if (isConfidenceEnabled) {
+        setCourseConfidenceRating(courseId, phase.phaseId, effectiveConfidence);
+      }
+
+      const maxPoints = phase.maxPoints ?? 10;
+      const baseEarned =
+        questions.length > 0 ? Math.round((nextCorrectCount / questions.length) * maxPoints) : 0;
+      const effectiveBonus = anyMistakeInQuiz ? 0 : evalResult.bonusPoints;
+      const effectiveMultiplier = anyMistakeInQuiz ? 1.0 : evalResult.scoreMultiplier;
+      const earned = isCorrect
+        ? Math.min(
+            maxPoints + effectiveBonus,
+            Math.round(baseEarned * effectiveMultiplier) + effectiveBonus,
+          )
+        : nextCorrectCount > 0 && !evalResult.canRetry
+          ? Math.round(baseEarned * effectiveMultiplier)
+          : 0;
+
+      setCoursePhasePoints(courseId, phase.phaseId, {
+        earned,
+        max: maxPoints,
+        helpUsed: false,
+        partial: !allCorrect && nextCorrectCount > 0,
+      });
+
+      if (isCorrect || !evalResult.canRetry) {
+        markCoursePhaseComplete(courseId, phase.phaseId);
+      }
+
+      setTimeout(() => syncProgress(), 0);
+    }
   };
 
   const handleRetry = () => {
@@ -258,8 +308,23 @@ function QuizComponent({
     setEvaluation(null);
   };
 
+  const handleNextQuestion = () => {
+    setQuestionIdx((idx) => Math.min(questions.length - 1, idx + 1));
+    setSelectedIdx(null);
+    setTentativeIdx(null);
+    setConfidence('high');
+    setEvaluation(null);
+  };
+
   return (
     <div className="flex flex-col gap-6 p-4">
+      {questions.length > 1 && (
+        <div className="flex items-center justify-between text-xs font-black uppercase tracking-widest text-gray-400">
+          <span>
+            {t('course.quiz.question_progress') || 'Kérdés'} {questionIdx + 1} / {questions.length}
+          </span>
+        </div>
+      )}
       <h3
         data-mascot-anchor="quiz-question"
         className="text-xl font-bold text-black dark:text-white leading-snug"
@@ -278,12 +343,14 @@ function QuizComponent({
           let bgClass = 'bg-white dark:bg-white/5';
           let textClass = 'text-gray-700 dark:text-gray-300';
 
+          const canRevealAnswer = isDone || (!!evaluation && !evaluation.canRetry);
+
           if (evaluation || isDone) {
-            if (isCorrect) {
+            if (isCorrect && canRevealAnswer) {
               borderClass = 'border-emerald-500 ring-2 ring-emerald-500/20';
               bgClass = 'bg-emerald-500/10 dark:bg-emerald-500/20';
               textClass = 'text-emerald-700 dark:text-emerald-300 font-bold';
-            } else if (isFinalSelected) {
+            } else if (isFinalSelected && !isCorrect) {
               borderClass = 'border-rose-500 ring-2 ring-rose-500/20';
               bgClass = 'bg-rose-500/10 dark:bg-rose-500/20';
               textClass = 'text-rose-700 dark:text-rose-300';
@@ -310,9 +377,11 @@ function QuizComponent({
                 className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center font-black text-sm shrink-0 transition-colors ${
                   isTentative
                     ? 'border-[#269984] bg-[#269984] text-white shadow-sm'
-                    : isFinalSelected
-                      ? 'border-current text-white'
-                      : 'border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400'
+                    : canRevealAnswer && isCorrect
+                      ? 'border-emerald-500 bg-emerald-500 text-white'
+                      : isFinalSelected && !isCorrect
+                        ? 'border-rose-500 bg-rose-500 text-white'
+                        : 'border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400'
                 }`}
               >
                 {String.fromCharCode(65 + idx)}
@@ -320,7 +389,7 @@ function QuizComponent({
               <span className="flex-1 font-semibold text-sm sm:text-base tracking-tight leading-snug">
                 {option}
               </span>
-              {(evaluation || isDone) && isCorrect && (
+              {canRevealAnswer && isCorrect && (
                 <Check className="w-5 h-5 text-emerald-500 stroke-[3]" />
               )}
             </button>
@@ -334,7 +403,9 @@ function QuizComponent({
           data-mascot-anchor="confidence-selector"
           className="flex flex-col gap-4 p-4 sm:p-5 rounded-2xl bg-gray-50/80 dark:bg-white/[0.03] border border-gray-200/80 dark:border-white/10 shadow-sm"
         >
-          <ConfidenceSelector selected={confidence} onChange={(level) => setConfidence(level)} />
+          {isConfidenceEnabled && (
+            <ConfidenceSelector selected={confidence} onChange={(level) => setConfidence(level)} />
+          )}
 
           <button
             data-mascot-anchor="quiz-submit-btn"
@@ -354,7 +425,24 @@ function QuizComponent({
       )}
 
       {/* Adaptive Feedback Card */}
-      {evaluation && <AdaptiveFeedbackCard evaluation={evaluation} onRetry={handleRetry} />}
+      {evaluation && (
+        <>
+          <AdaptiveFeedbackCard evaluation={evaluation} onRetry={handleRetry} />
+          {!isLastQuestion &&
+            (evaluation.category === 'mastery' ||
+              evaluation.category === 'lucky' ||
+              !evaluation.canRetry) && (
+              <button
+                type="button"
+                onClick={handleNextQuestion}
+                className="w-full py-3.5 rounded-xl bg-[#269984] hover:bg-[#208270] text-white font-montserrat font-black text-xs uppercase tracking-widest shadow-lg flex items-center justify-center gap-2 cursor-pointer transition-all"
+              >
+                <span>{t('course.next_question') || 'Következő kérdés'}</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
+        </>
+      )}
 
       {/* Legacy/Default Done Feedback if opened after completion */}
       {!evaluation && isDone && (
@@ -534,18 +622,47 @@ export default function CoursePlayer({
     course.mascot?.mode !== 'disabled';
 
   const [phaseMistakesCount, setPhaseMistakesCount] = useState(0);
+  const [phaseEnteredAt, setPhaseEnteredAt] = useState(() => Date.now());
   const phaseStartTime = useRef(Date.now());
+  const phaseFlushedMistakesRef = useRef(0);
+  const phaseStatsCommittedRef = useRef(false);
   const mascotHelpedCurrentPhase = useRef(false);
   const phaseMascotHelpCount = useRef(0);
 
+  const [activePhaseIndex, setActivePhaseIndex] = useState(() => {
+    const stored = courseProgress[course.slug]?.activePhaseIndex;
+    const cp = courseProgress[course.slug] || { completedPhases: [] };
+    const firstIncomplete = course.phases.findIndex(
+      (phase) => !cp.completedPhases?.includes(phase.phaseId),
+    );
+    const maxAllowed = firstIncomplete >= 0 ? firstIncomplete : course.phases.length;
+    if (typeof stored === 'number' && stored >= 0 && stored < course.phases.length) {
+      return Math.min(stored, maxAllowed);
+    }
+    return Math.max(Math.min(maxAllowed, course.phases.length - 1), 0);
+  });
+
   const completedPhaseStatuses = useMemo(
     () =>
-      course.phases.map((phase) => {
+      course.phases.map((phase, idx) => {
         const progress = algorithmProgress[phase.sourceAlgorithmId || course.algorithmId] || {};
         const cp = courseProgress[course.slug] || { completedPhases: [] };
-        return getCompletionFlag(progress, cp, phase);
+        return getCompletionFlag(
+          progress,
+          cp,
+          phase,
+          idx === activePhaseIndex ? phaseEnteredAt : undefined,
+        );
       }),
-    [algorithmProgress, course.algorithmId, course.phases, course.slug, courseProgress],
+    [
+      algorithmProgress,
+      course.algorithmId,
+      course.phases,
+      course.slug,
+      courseProgress,
+      activePhaseIndex,
+      phaseEnteredAt,
+    ],
   );
 
   const firstIncompletePhaseIndex = useMemo(() => {
@@ -556,15 +673,6 @@ export default function CoursePlayer({
   const courseProgressSnapshotRef = useRef(courseProgress);
   const lastSnapshotSlugRef = useRef('');
 
-  const initialPhaseIndex = useMemo(() => {
-    const stored = courseProgress[course.slug]?.activePhaseIndex;
-    if (typeof stored === 'number' && stored >= 0 && stored < course.phases.length) {
-      return Math.min(stored, firstIncompletePhaseIndex);
-    }
-    return Math.max(Math.min(firstIncompletePhaseIndex, course.phases.length - 1), 0);
-  }, [course.phases.length, course.slug, firstIncompletePhaseIndex, courseProgress]);
-
-  const [activePhaseIndex, setActivePhaseIndex] = useState(initialPhaseIndex);
   const [hasHydrated, setHasHydrated] = useState(false);
   const [containerWidth, setContainerWidth] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -577,6 +685,7 @@ export default function CoursePlayer({
   const [_streak, setStreak] = useState(0);
   const [phaseKey, setPhaseKey] = useState(0);
   const [isFinished, setIsFinished] = useState(!!courseProgress[course.slug]?.isCompleted);
+  const [isReviewMode, setIsReviewMode] = useState(false);
   const [showRestartModal, setShowRestartModal] = useState(false);
   const [isInternalReset, setIsInternalReset] = useState(false);
   const [modalMode, setModalMode] = useState<'restart' | 'checkpoint'>('restart');
@@ -628,6 +737,11 @@ export default function CoursePlayer({
   }, [isRehydrated, course.slug]);
 
   const handleConfirmRestart = () => {
+    const now = Date.now();
+    setPhaseEnteredAt(now);
+    phaseStartTime.current = now;
+    phaseFlushedMistakesRef.current = 0;
+    phaseStatsCommittedRef.current = false;
     if (modalMode === 'restart') {
       resetFutureProgressFrom(0);
       resetCourseProgress(course.slug);
@@ -662,16 +776,40 @@ export default function CoursePlayer({
     algorithmProgress[activePhase?.sourceAlgorithmId || course.algorithmId] || {};
   const activePhaseProgress = courseProgress[course.slug] || { completedPhases: [] };
   const phaseComplete = activePhase
-    ? getCompletionFlag(activeProgress, activePhaseProgress, activePhase)
+    ? getCompletionFlag(activeProgress, activePhaseProgress, activePhase, phaseEnteredAt)
     : false;
   const canOpenPhase = (phaseIndex: number) => phaseIndex <= firstIncompletePhaseIndex;
 
   useEffect(() => {
+    if (
+      activePhase &&
+      phaseComplete &&
+      !isReviewMode &&
+      !isFinished &&
+      !activePhaseProgress.completedPhases.includes(activePhase.phaseId)
+    ) {
+      markCoursePhaseComplete(course.slug, activePhase.phaseId);
+    }
+  }, [
+    activePhase,
+    phaseComplete,
+    isReviewMode,
+    isFinished,
+    activePhaseProgress.completedPhases,
+    course.slug,
+    markCoursePhaseComplete,
+  ]);
+
+  useEffect(() => {
     if (!activePhase) return;
-    phaseStartTime.current = Date.now();
-    phaseMascotHelpCount.current = activePhase.mascotLine ? 1 : 0;
+    const now = Date.now();
+    setPhaseEnteredAt(now);
+    phaseStartTime.current = now;
+    phaseFlushedMistakesRef.current = 0;
+    phaseStatsCommittedRef.current = false;
+    phaseMascotHelpCount.current = 0;
     setPhaseMistakesCount(0);
-    mascotHelpedCurrentPhase.current = !!activePhase.mascotLine;
+    mascotHelpedCurrentPhase.current = false;
     trackEvent('course_phase_enter', {
       phaseId: activePhase.phaseId,
       phaseType: activePhase.sourceView,
@@ -696,15 +834,28 @@ export default function CoursePlayer({
   }, [activePhaseIndex, course.slug, setCourseActivePhase, hasHydrated]);
 
   const resetFutureProgressFrom = (phaseIndex: number) => {
-    course.phases
-      .slice(phaseIndex)
-      .forEach((phase) =>
-        resetAlgorithmProgressTab(phase.sourceAlgorithmId || course.algorithmId, phase.sourceView),
-      );
+    const algoViews = new Set([
+      'video',
+      'video-custom',
+      'animation',
+      'control',
+      'create',
+      'alive',
+      'final-challenge',
+    ]);
+    course.phases.slice(phaseIndex).forEach((phase) => {
+      if (algoViews.has(phase.sourceView)) {
+        resetAlgorithmProgressTab(phase.sourceAlgorithmId || course.algorithmId, phase.sourceView);
+      }
+    });
   };
 
   const handleJumpToPhase = (phaseIndex: number) => {
-    if (!canOpenPhase(phaseIndex)) return;
+    if (!canOpenPhase(phaseIndex) && !isReviewMode) return;
+    if (isReviewMode) {
+      setActivePhaseIndex(phaseIndex);
+      return;
+    }
     if (phaseIndex < activePhaseIndex) {
       setIsInternalReset(true);
       setModalMode('checkpoint');
@@ -712,10 +863,19 @@ export default function CoursePlayer({
       setShowRestartModal(true);
       return;
     }
+    if (
+      activePhase &&
+      phaseIndex > activePhaseIndex &&
+      phaseComplete &&
+      !phaseStatsCommittedRef.current
+    ) {
+      applyAdvance(undefined, phaseIndex);
+      return;
+    }
     setActivePhaseIndex(phaseIndex);
   };
 
-  const applyAdvance = (level?: LegacyConfidenceLevel) => {
+  const applyAdvance = (level?: LegacyConfidenceLevel, targetPhaseIndex?: number) => {
     if (!activePhase) return;
     const result = courseProgress[course.slug]?.phaseResults?.[activePhase.phaseId];
     const hasPointsForThisPhase = !!courseProgress[course.slug]?.phasePoints?.[activePhase.phaseId];
@@ -737,10 +897,12 @@ export default function CoursePlayer({
       helpUsed = !!progress.aliveHelpUsed;
     if (activePhase.sourceView === 'control') helpUsed = (progress.controlHintsUsed || 0) > 0;
 
-    let earnedPoints = 0,
+    let earnedPoints = courseProgress[course.slug]?.phasePoints?.[activePhase.phaseId]?.earned ?? 0,
       isPartial = false;
-    if (!hasPointsForThisPhase && !isFailure) {
-      if (activePhase.sourceView === 'create') {
+    if (!hasPointsForThisPhase) {
+      if (isFailure) {
+        earnedPoints = 0;
+      } else if (activePhase.sourceView === 'create') {
         const ratio =
           (progress.createBlanksTotal || 1) > 0
             ? (progress.createBlanksCorrectFirst || 0) / (progress.createBlanksTotal || 1)
@@ -763,13 +925,7 @@ export default function CoursePlayer({
         helpUsed,
         partial: isPartial,
       });
-    } else if (isFailure)
-      setCoursePhasePoints(course.slug, activePhase.phaseId, {
-        earned: 0,
-        max: maxPoints,
-        helpUsed,
-        partial: false,
-      });
+    }
 
     if (level) setCourseConfidenceRating(course.slug, activePhase.phaseId, level);
 
@@ -778,13 +934,18 @@ export default function CoursePlayer({
       activePhase.sourceView === 'info' ||
       activePhase.sourceView === 'video' ||
       activePhase.sourceView === 'video-custom' ||
-      activePhase.sourceView === 'animation';
+      activePhase.sourceView === 'animation' ||
+      activePhase.sourceView === 'control' ||
+      activePhase.sourceView === 'create' ||
+      activePhase.sourceView === 'alive' ||
+      activePhase.sourceView === 'final-challenge';
     const finalResult =
       courseProgress[course.slug]?.phaseResults?.[activePhase.phaseId] ||
       (isAutoSuccess ? 'success' : null);
     const isSuccess = finalResult === 'success';
     const improved = mascotHelpedCurrentPhase.current && isSuccess;
 
+    const unflushedMistakes = Math.max(0, phaseMistakesCount - phaseFlushedMistakesRef.current);
     updateCoursePhaseStats(course.slug, activePhase.phaseId, {
       timeSpentMs:
         (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.timeSpentMs || 0) +
@@ -798,10 +959,13 @@ export default function CoursePlayer({
       improvedAfterMascot: improved,
       mistakes:
         (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.mistakes || 0) +
-        phaseMistakesCount,
+        unflushedMistakes,
       mascotIntentionallyDisabled: isGloballyEnabled && !mascotEnabled,
     });
+    phaseFlushedMistakesRef.current = phaseMistakesCount;
+    phaseStatsCommittedRef.current = true;
     updateCourseTotalTime(course.slug, elapsed);
+    const cumulativeTotalTimeMs = (courseProgress[course.slug]?.totalTimeMs || 0) + elapsed;
     markCoursePhaseComplete(course.slug, activePhase.phaseId);
     trackEvent('course_phase_completed', {
       phaseId: activePhase.phaseId,
@@ -815,12 +979,23 @@ export default function CoursePlayer({
       helpUsed,
     });
 
-    if (activePhaseIndex < course.phases.length - 1) setActivePhaseIndex((v) => v + 1);
-    else {
+    const nextNow = Date.now();
+    if (targetPhaseIndex !== undefined && targetPhaseIndex < course.phases.length) {
+      setPhaseEnteredAt(nextNow);
+      phaseStartTime.current = nextNow;
+      setActivePhaseIndex(targetPhaseIndex);
+    } else if (activePhaseIndex < course.phases.length - 1) {
+      setPhaseEnteredAt(nextNow);
+      phaseStartTime.current = nextNow;
+      setActivePhaseIndex((v) => v + 1);
+    } else {
       markCourseCompleted(course.slug);
       setIsFinished(true);
       promptShownRef.current = true;
-      trackEvent('course_completed', { courseId: course.slug, totalTimeMs: elapsed });
+      trackEvent('course_completed', {
+        courseId: course.slug,
+        totalTimeMs: cumulativeTotalTimeMs,
+      });
     }
     setTimeout(() => syncProgress(), 0);
   };
@@ -850,6 +1025,7 @@ export default function CoursePlayer({
       helpUsed = !!progress.aliveHelpUsed;
     if (activePhase.sourceView === 'control') helpUsed = (progress.controlHintsUsed || 0) > 0;
 
+    const unflushedMistakes = Math.max(0, phaseMistakesCount - phaseFlushedMistakesRef.current);
     updateCoursePhaseStats(course.slug, activePhase.phaseId, {
       timeSpentMs:
         (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.timeSpentMs || 0) +
@@ -860,13 +1036,13 @@ export default function CoursePlayer({
         phaseMascotHelpCount.current,
       mistakes:
         (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.mistakes || 0) +
-        phaseMistakesCount,
+        unflushedMistakes,
       mascotIntentionallyDisabled: isGloballyEnabled && !mascotEnabled,
     });
     updateCourseTotalTime(course.slug, elapsed);
     phaseStartTime.current = Date.now();
-    setPhaseMistakesCount(0);
     phaseMascotHelpCount.current = 0;
+    phaseFlushedMistakesRef.current = phaseMistakesCount;
     syncProgress();
   }, [
     activePhase,
@@ -890,6 +1066,7 @@ export default function CoursePlayer({
     };
     const handleBeforeUnload = () => {
       savePartialPhaseProgress();
+      if (sessionStatus !== 'authenticated') return;
       const {
         completedIds,
         visualizerProgress,
@@ -917,7 +1094,7 @@ export default function CoursePlayer({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [savePartialPhaseProgress, syncProgress]);
+  }, [savePartialPhaseProgress, syncProgress, sessionStatus]);
 
   if (!activePhase) return null;
 
@@ -949,9 +1126,9 @@ export default function CoursePlayer({
               key="finish-screen"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              className="absolute inset-0 z-50 flex items-center justify-center rounded-[2.25rem] bg-white/90 p-8 backdrop-blur-md dark:bg-black/90 overflow-y-auto"
+              className="absolute inset-0 z-50 flex items-start justify-center rounded-[2.25rem] bg-white/90 p-6 sm:p-8 backdrop-blur-md dark:bg-black/90 overflow-y-auto"
             >
-              <div className="flex flex-col items-center text-center w-full max-w-2xl">
+              <div className="my-auto flex flex-col items-center text-center w-full max-w-2xl">
                 <div className="relative mb-8">
                   <div className="absolute -inset-4 animate-pulse rounded-full bg-amber-400/20 blur-xl px-12" />
                   <motion.div
@@ -1006,13 +1183,16 @@ export default function CoursePlayer({
                           {t('confidence.matrix_title') || 'Tudás & Magabiztosság Elemzés'}
                         </span>
                         <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-montserrat">
-                          {confSummary.masteryRate}% Mester arány
+                          {t('course.mastery_rate').replace(
+                            '{rate}',
+                            String(confSummary.masteryRate),
+                          )}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex flex-col">
                           <span className="text-[9px] font-black uppercase tracking-tight text-emerald-700 dark:text-emerald-400 font-montserrat">
-                            🟢 Mesterfok
+                            🟢 {t('course.mastery_label')}
                           </span>
                           <span className="text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
                             {confSummary.masteryCount}
@@ -1020,7 +1200,7 @@ export default function CoursePlayer({
                         </div>
                         <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/20 flex flex-col">
                           <span className="text-[9px] font-black uppercase tracking-tight text-teal-700 dark:text-teal-400 font-montserrat">
-                            🟡 Megerősítve
+                            🟡 {t('course.lucky_label')}
                           </span>
                           <span className="text-xl font-black text-teal-700 dark:text-teal-300 tabular-nums mt-0.5">
                             {confSummary.luckyCount}
@@ -1028,7 +1208,7 @@ export default function CoursePlayer({
                         </div>
                         <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 flex flex-col">
                           <span className="text-[9px] font-black uppercase tracking-tight text-rose-700 dark:text-rose-400 font-montserrat">
-                            🔴 Tévhitek
+                            🔴 {t('course.misconception_label')}
                           </span>
                           <span className="text-xl font-black text-rose-700 dark:text-rose-300 tabular-nums mt-0.5">
                             {confSummary.misconceptionCount}
@@ -1036,7 +1216,7 @@ export default function CoursePlayer({
                         </div>
                         <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex flex-col">
                           <span className="text-[9px] font-black uppercase tracking-tight text-amber-700 dark:text-amber-400 font-montserrat">
-                            💡 Rávezetés
+                            💡 {t('course.doubt_label')}
                           </span>
                           <span className="text-xl font-black text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">
                             {confSummary.doubtCount}
@@ -1113,7 +1293,10 @@ export default function CoursePlayer({
                     {t('course.next_courses')} <ChevronRight className="h-5 w-5" />
                   </Link>
                   <button
-                    onClick={() => setIsFinished(false)}
+                    onClick={() => {
+                      setIsFinished(false);
+                      setIsReviewMode(true);
+                    }}
                     className="rounded-2xl border border-gray-100 bg-white px-8 py-4 text-[10px] font-black uppercase tracking-widest text-gray-400 transition-colors hover:bg-gray-50 dark:border-white/5 dark:bg-white/5 dark:text-gray-500"
                   >
                     {t('course.review_course')}
@@ -1624,7 +1807,7 @@ export default function CoursePlayer({
             </div>
           </div>
 
-          {course.mascot.enabled && mascotEnabled && (
+          {course.mascot.enabled && mascotEnabled && !isFinished && (
             <AIMascotWidget
               course={course}
               activePhase={activePhase}

@@ -18,7 +18,7 @@ export async function DELETE(_req: Request) {
     // Find the user by email
     const result = await payload.find({
       collection: 'users',
-      where: { email: { equals: session.user.email } },
+      where: { email: { equals: session.user.email.trim().toLowerCase() } },
       limit: 1,
     });
 
@@ -30,34 +30,27 @@ export async function DELETE(_req: Request) {
     const userId = dbUser.id;
 
     // Cascade delete user progress & analytics records to prevent orphan data
-    try {
-      await payload.delete({
-        collection: 'algorithm-progress',
-        where: { user: { equals: userId } },
-        overrideAccess: true,
-      });
-      await payload.delete({
-        collection: 'course-progress',
-        where: { user: { equals: userId } },
-        overrideAccess: true,
-      });
-      await payload.delete({
-        collection: 'learning-events',
-        where: { user: { equals: userId } },
-        overrideAccess: true,
-      });
-      await payload.delete({
-        collection: 'bug-reports',
-        where: { user: { equals: userId } },
-        overrideAccess: true,
-      });
-      await payload.delete({
-        collection: 'search-analytics',
-        where: { user: { equals: userId } },
-        overrideAccess: true,
-      });
-    } catch (cleanupErr) {
-      logger.warn({ userId, error: cleanupErr }, 'Non-fatal error during user cascade deletion');
+    const dependentCollections = [
+      'algorithm-progress',
+      'course-progress',
+      'learning-events',
+      'bug-reports',
+      'search-analytics',
+    ] as const;
+
+    for (const collection of dependentCollections) {
+      try {
+        await payload.delete({
+          collection,
+          where: { user: { equals: userId } },
+          overrideAccess: true,
+        });
+      } catch (cleanupErr) {
+        logger.warn(
+          { userId, collection, error: cleanupErr },
+          'Non-fatal error during user cascade deletion',
+        );
+      }
     }
 
     // Delete the user
@@ -79,7 +72,15 @@ export async function DELETE(_req: Request) {
       'next-auth.csrf-token',
     ];
     authCookies.forEach((name) => {
-      response.cookies.delete(name);
+      const isSecure = name.startsWith('__Secure-');
+      response.cookies.set(name, '', {
+        path: '/',
+        maxAge: 0,
+        expires: new Date(0),
+        httpOnly: true,
+        sameSite: 'lax',
+        ...(isSecure ? { secure: true } : {}),
+      });
     });
     return response;
   } catch (error) {

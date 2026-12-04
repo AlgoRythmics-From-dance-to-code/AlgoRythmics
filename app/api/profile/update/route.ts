@@ -44,6 +44,6 @@ export async function POST(req: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : t('toasts.profile_update_error');
     logger.error({ error: message }, t('toasts.profile_update_error'));
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json({ error: t('toasts.profile_update_error') }, { status: 400 });
   }
 }

@@ -8,8 +8,16 @@ import { APP_CONFIG, ROLES, ROUTES } from '../../../../lib/constants';
 import logger from '../../../../lib/logger';
 import { getT } from '../../../../lib/i18n-server';
 
-export async function GET() {
-  const baseUrl = APP_CONFIG.BASE_URL;
+export async function GET(req: Request) {
+  let baseUrl: string = APP_CONFIG.BASE_URL;
+  try {
+    const reqOrigin = new URL(req.url).origin;
+    if (reqOrigin && reqOrigin !== 'null') {
+      baseUrl = reqOrigin;
+    }
+  } catch {
+    // Fallback to APP_CONFIG.BASE_URL
+  }
   const t = await getT();
 
   try {
@@ -19,13 +27,24 @@ export async function GET() {
       return NextResponse.redirect(new URL(`${ROUTES.LOGIN}?error=no-session`, baseUrl));
     }
 
+    const normalizedEmail = session.user.email.trim().toLowerCase();
+    const { searchParams } = new URL(req.url);
+    const rawCallback = searchParams.get('callbackUrl');
+    const redirectTarget =
+      rawCallback &&
+      rawCallback.startsWith('/') &&
+      !rawCallback.startsWith('//') &&
+      !rawCallback.includes('\\')
+        ? rawCallback
+        : ROUTES.HOME;
+
     const payload = await getPayloadInstance();
 
     // Find the user in Payload
     const result = await payload.find({
       collection: 'users',
       where: {
-        email: { equals: session.user.email },
+        email: { equals: normalizedEmail },
       },
       limit: 1,
       depth: 0, // Minimize data fetched
@@ -42,7 +61,7 @@ export async function GET() {
       sessions?: Array<{ id: string; createdAt: string; expiresAt: string }>;
     };
 
-    const response = NextResponse.redirect(new URL(ROUTES.HOME, baseUrl));
+    const response = NextResponse.redirect(new URL(redirectTarget, baseUrl));
 
     if (user.role === ROLES.ADMIN || user.role === ROLES.EDITOR) {
       const cookieStore = await cookies();

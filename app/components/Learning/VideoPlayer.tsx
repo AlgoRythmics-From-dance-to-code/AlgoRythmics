@@ -54,19 +54,28 @@ export default function VideoPlayer({ youtubeId, algorithmId, title }: VideoPlay
     progressRef.current = algoProgress;
   }, [algoProgress]);
 
-  // Mark as watched 10 seconds after opening the video or when already watched in store
+  // If youtubeId is missing or a placeholder, show a message instead of a broken iframe
+  const isPlaceholder = !normalizedYoutubeId || normalizedYoutubeId.startsWith('placeholder_');
+
+  // Mark as watched 10 seconds after opening a real video (or 3s for missing/placeholder videos so courses don't soft-lock)
   useEffect(() => {
     // Reset the last tick at the start of the effect
     lastTickRef.current = Date.now();
     trackEvent('video_enter', { youtubeId: normalizedYoutubeId, isWatched: isWatchedRef.current });
 
-    const timer = setTimeout(() => {
-      trackEvent('video_watched_10s', { youtubeId: normalizedYoutubeId });
-      updateProgress({
-        videoWatched: true,
-        videoCompletedAt: new Date().toISOString(),
-      });
-    }, 10000); // 10 seconds of "watching" is enough to count
+    const timer = setTimeout(
+      () => {
+        trackEvent('video_watched_10s', {
+          youtubeId: normalizedYoutubeId,
+          isPlaceholder,
+        });
+        updateProgress({
+          videoWatched: true,
+          videoCompletedAt: new Date().toISOString(),
+        });
+      },
+      isPlaceholder ? 3000 : 10000,
+    ); // 10 seconds of "watching" is enough to count
 
     return () => {
       clearTimeout(timer);
@@ -77,10 +86,7 @@ export default function VideoPlayer({ youtubeId, algorithmId, title }: VideoPlay
         videoWatchTimeMs: currentTotal + delta,
       });
     };
-  }, [algorithmId, updateProgress, trackEvent, normalizedYoutubeId]);
-
-  // If youtubeId is missing or a placeholder, show a message instead of a broken iframe
-  const isPlaceholder = !normalizedYoutubeId || normalizedYoutubeId.startsWith('placeholder_');
+  }, [algorithmId, updateProgress, trackEvent, normalizedYoutubeId, isPlaceholder]);
 
   useReportMascotScreen(
     'video',
@@ -93,6 +99,7 @@ export default function VideoPlayer({ youtubeId, algorithmId, title }: VideoPlay
       }),
       [algorithmId, normalizedYoutubeId, title, isWatched],
     ),
+    isWatched,
   );
 
   return (

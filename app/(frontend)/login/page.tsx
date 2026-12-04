@@ -16,12 +16,13 @@ import LoadingOverlay from '../../components/LoadingOverlay';
  */
 const clearAuthCookies = () => {
   if (typeof document === 'undefined') return;
+  const targets = new Set(['algorythmics-admin-token', 'auth_remember_me']);
   const cookies = document.cookie.split(';');
   for (let i = 0; i < cookies.length; i++) {
     const cookie = cookies[i];
     const eqPos = cookie.indexOf('=');
     const name = eqPos > -1 ? cookie.slice(0, eqPos).trim() : cookie.trim();
-    if (name.includes('auth') || name.includes('token') || name.includes('session')) {
+    if (targets.has(name)) {
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;`;
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Lax;`;
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Strict;`;
@@ -82,7 +83,20 @@ export default function LoginPage() {
   const socialLogin = (provider: string) => {
     setIsRedirecting(true);
     document.cookie = `auth_remember_me=${remember}; path=/; max-age=3600; sameSite=lax`;
-    signIn(provider, { callbackUrl: API_ROUTES.AUTH.SOCIAL_CALLBACK });
+    const callbackUrl = searchParams.get('callbackUrl');
+    const safeTarget =
+      callbackUrl &&
+      callbackUrl.startsWith('/') &&
+      !callbackUrl.startsWith('//') &&
+      !callbackUrl.includes('\\')
+        ? callbackUrl
+        : '';
+    const socialCallback = safeTarget
+      ? `${API_ROUTES.AUTH.SOCIAL_CALLBACK}?callbackUrl=${encodeURIComponent(safeTarget)}`
+      : API_ROUTES.AUTH.SOCIAL_CALLBACK;
+    signIn(provider, { callbackUrl: socialCallback }).catch(() => {
+      setIsRedirecting(false);
+    });
   };
 
   const validate = () => {
@@ -243,7 +257,7 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   aria-invalid={Boolean(errors.email)}
                   aria-describedby={errors.email ? 'login-email-error' : undefined}
-                  className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-3 sm:px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.email ? 'border-red-500' : ''}`}
+                  className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.email ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-3 sm:px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                   placeholder={t('login.email_placeholder')}
                 />
                 {errors.email && (
@@ -269,7 +283,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   aria-invalid={Boolean(errors.password)}
                   aria-describedby={errors.password ? 'login-password-error' : undefined}
-                  className={`w-full font-montserrat h-11 sm:h-12 border-2 border-[#E0E0E0] dark:border-neutral-700 bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-3 sm:px-4 text-base outline-none focus:border-[#36D6BA] transition-colors ${errors.password ? 'border-red-500' : ''}`}
+                  className={`w-full font-montserrat h-11 sm:h-12 border-2 ${errors.password ? 'border-red-500 dark:border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} bg-white dark:bg-[#2a2a2a] dark:text-white rounded-lg px-3 sm:px-4 text-base outline-none focus:border-[#36D6BA] transition-colors`}
                   placeholder={t('login.password_placeholder')}
                 />
                 {errors.password && (
@@ -292,8 +306,7 @@ export default function LoginPage() {
                 </label>
                 <Link
                   href={ROUTES.FORGOT_PASSWORD}
-                  className="font-montserrat font-bold text-sm hover:underline"
-                  style={{ color: '#36D6BA' }}
+                  className="font-montserrat font-bold text-sm hover:underline text-[#1D8A76] dark:text-[#36D6BA]"
                 >
                   {t('login.forgot_password')}
                 </Link>
@@ -381,8 +394,7 @@ export default function LoginPage() {
               {t('login.no_account')}{' '}
               <Link
                 href={ROUTES.REGISTER}
-                className="font-bold hover:underline"
-                style={{ color: '#36D6BA' }}
+                className="font-bold hover:underline text-[#1D8A76] dark:text-[#36D6BA]"
               >
                 {t('login.register_link')}
               </Link>

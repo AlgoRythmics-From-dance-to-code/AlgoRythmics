@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
+import { headers as getHeaders } from 'next/headers';
 import { auth } from '@/auth';
 import { getPayloadInstance } from '@/lib/payload';
 import { ROLES } from '@/lib/constants';
@@ -17,15 +18,40 @@ async function getDbUserRole(userId?: string | number): Promise<string | undefin
   return (dbUser as unknown as { role?: string })?.role;
 }
 
-export async function GET() {
+async function resolveAuthUser(): Promise<{ id: string; role?: string } | null> {
   try {
     const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const user = session?.user as { id?: string; role?: string } | undefined;
+    if (user?.id) {
+      const dbRole = await getDbUserRole(user.id);
+      return { id: String(user.id), role: dbRole || user.role };
+    }
+  } catch {
+    // Fall back to Payload CMS cookie auth
+  }
+
+  try {
+    const payload = await getPayloadInstance();
+    const headers = await getHeaders();
+    const { user: payloadUser } = await payload.auth({ headers });
+    if (payloadUser?.id) {
+      return { id: String(payloadUser.id), role: (payloadUser as { role?: string }).role };
+    }
+  } catch {
+    // Payload auth failed
+  }
+
+  return null;
+}
+
+export async function GET() {
+  try {
+    const authUser = await resolveAuthUser();
 
     const config = await getOpenRouterConfig();
 
     // Unauthenticated or regular student users only receive public mascot status & limits
-    if (!user?.id) {
+    if (!authUser?.id) {
       return NextResponse.json({
         mascotEnabled: config.mascotEnabled,
         mascotMaxMessagesPerDay: config.mascotMaxMessagesPerDay,
@@ -34,7 +60,7 @@ export async function GET() {
       });
     }
 
-    const dbRole = await getDbUserRole(user.id);
+    const dbRole = authUser.role;
     const isStaff = dbRole === ROLES.ADMIN || dbRole === ROLES.EDITOR;
 
     if (!isStaff) {
@@ -63,15 +89,13 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
-    const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const authUser = await resolveAuthUser();
 
-    if (!user?.id) {
+    if (!authUser?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const dbRole = await getDbUserRole(user.id);
-    if (dbRole !== ROLES.ADMIN) {
+    if (authUser.role !== ROLES.ADMIN) {
       return NextResponse.json(
         { error: 'Unauthorized: Only administrators can update AI settings.' },
         { status: 403 },
@@ -115,9 +139,10 @@ export async function PUT(req: Request) {
       );
     }
     if (mascotCooldownSeconds !== undefined) {
+      const parsedCooldown = Number(mascotCooldownSeconds);
       updateData.mascotCooldownSeconds = Math.max(
         0,
-        Math.min(120, Number(mascotCooldownSeconds ?? 8)),
+        Math.min(120, Number.isFinite(parsedCooldown) ? parsedCooldown : 8),
       );
     }
 

@@ -16,15 +16,32 @@ export function markdownToLexical(markdown: string) {
     };
   }
 
-  // Normalize escaped newlines and single pipe delimiters outside fenced code blocks
-  let normalized = markdown.replace(/\\n/g, '\n');
-  normalized = normalized
+  // Split fenced code blocks first so escape sequences inside code blocks are preserved.
+  // Outside fenced code blocks, only expand escaped \n if there are no real newlines,
+  // and avoid replacing pipes inside Markdown table lines or inline backtick code spans.
+  const normalized = markdown
     .split(/(```[\s\S]*?```)/g)
-    .map((segment) =>
-      segment.startsWith('```')
-        ? segment
-        : segment.replace(/\s*(?<!\|)\|(?!\|)\s*(?=[-#*`A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű0-9])/g, '\n\n'),
-    )
+    .map((segment) => {
+      if (segment.startsWith('```')) return segment;
+      const expanded = segment.includes('\n') ? segment : segment.replace(/\\n/g, '\n');
+      return expanded
+        .split(/\r?\n/)
+        .map((rawLine) => {
+          if (rawLine.trimStart().startsWith('|')) return rawLine;
+          return rawLine
+            .split(/(`[^`\n]+`)/g)
+            .map((inlinePart) =>
+              inlinePart.startsWith('`')
+                ? inlinePart
+                : inlinePart.replace(
+                    /\s*(?<!\|)\|(?!\|)\s*(?=[-#*`A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű0-9])/g,
+                    '\n\n',
+                  ),
+            )
+            .join('');
+        })
+        .join('\n');
+    })
     .join('');
   const lines = normalized.split(/\r?\n/);
   const children: any[] = [];
@@ -271,6 +288,15 @@ export function lexicalToMarkdown(node: any): string {
       .map((child) => {
         if (!child) return '';
         if (typeof child === 'string') return child;
+        if (child.type === 'linebreak') return '\n';
+        if (child.type === 'link' || child.type === 'autolink') {
+          const inner = parseInlineChildren(child.children || []);
+          const url = child.fields?.url || child.url || '';
+          return url ? `[${inner || url}](${url})` : inner;
+        }
+        if (Array.isArray(child.children) && !child.text) {
+          return parseInlineChildren(child.children);
+        }
         let text = child.text || '';
         const format = child.format || 0;
         // Lexical formats: 1 = bold, 2 = italic, 16 = code
@@ -320,7 +346,16 @@ export function lexicalToMarkdown(node: any): string {
       const lang = node.language || '';
       let code = '';
       if (Array.isArray(node.children)) {
-        code = node.children.map((c: any) => c.text || '').join('\n');
+        const hasLinebreaksOrTokens = node.children.some(
+          (c: any) => c?.type === 'linebreak' || c?.highlightType !== undefined,
+        );
+        if (hasLinebreaksOrTokens) {
+          code = node.children
+            .map((c: any) => (c?.type === 'linebreak' ? '\n' : c?.text || ''))
+            .join('');
+        } else {
+          code = node.children.map((c: any) => c?.text || '').join('\n');
+        }
       }
       return `\`\`\`${lang}\n${code}\n\`\`\``;
     }

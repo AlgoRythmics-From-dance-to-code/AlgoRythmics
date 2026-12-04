@@ -6,10 +6,266 @@
 
 import { markdownToLexical } from './lexicalConverter';
 
+export const COURSE_LOCALES = ['hu', 'en', 'ro'] as const;
+export type CourseLocale = (typeof COURSE_LOCALES)[number];
+
 export interface LocalizedString {
   hu: string;
   en: string;
   ro: string;
+}
+
+function pickLocaleString(val: unknown, locale: CourseLocale): string | undefined {
+  if (typeof val === 'string') return val;
+  if (val && typeof val === 'object') {
+    const candidate = (val as Record<string, unknown>)[locale];
+    if (typeof candidate === 'string') return candidate;
+  }
+  return undefined;
+}
+
+function pickLocaleRichText(val: unknown, locale: CourseLocale): unknown {
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if ('hu' in obj || 'en' in obj || 'ro' in obj) {
+      return obj[locale];
+    }
+  }
+  return val;
+}
+
+function mapLocalizedMessageArray(
+  items: unknown,
+  refItems: unknown,
+  locale: CourseLocale,
+): Array<Record<string, unknown>> | undefined {
+  if (!Array.isArray(items)) return undefined;
+  const refs = Array.isArray(refItems) ? (refItems as Array<Record<string, unknown>>) : [];
+  return items.map((item, idx) => {
+    const rawItem = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+    const refRow = refs[idx];
+    const rowId = typeof refRow?.id === 'string' ? refRow.id : undefined;
+    return {
+      ...(rowId ? { id: rowId } : {}),
+      text: pickLocaleString(rawItem.text ?? item, locale) ?? '',
+    };
+  });
+}
+
+/**
+ * Extracts a single-locale payload from normalized `{ hu, en, ro }` course data
+ * so Payload `create`/`update` properly persists every locale without `locale: 'all'` overwrites.
+ */
+export function extractLocaleCourseData(
+  data: Record<string, unknown>,
+  locale: CourseLocale,
+  referenceDoc?: Record<string, unknown>,
+  includeNonLocalized = locale === 'hu',
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+
+  if (includeNonLocalized) {
+    const nonLocalizedKeys = [
+      'slug',
+      'difficulty',
+      'estimatedMinutes',
+      'visibility',
+      'isOfficial',
+      'instructor',
+      'accentColor',
+      'icon',
+      'illustrationAsset',
+    ] as const;
+    for (const key of nonLocalizedKeys) {
+      if (data[key] !== undefined) {
+        out[key] = data[key];
+      }
+    }
+  }
+
+  for (const key of ['title', 'summary', 'heroTagline'] as const) {
+    if (data[key] !== undefined) {
+      out[key] = pickLocaleString(data[key], locale) ?? '';
+    }
+  }
+
+  if (data.mascot && typeof data.mascot === 'object') {
+    const m = data.mascot as Record<string, unknown>;
+    const refM =
+      referenceDoc?.mascot && typeof referenceDoc.mascot === 'object'
+        ? (referenceDoc.mascot as Record<string, unknown>)
+        : {};
+
+    const mascotOut: Record<string, unknown> = {
+      enabled: m.enabled,
+      mode: m.mode,
+      asset: m.asset,
+      accentColor: m.accentColor,
+      idleTriggerSeconds: m.idleTriggerSeconds,
+      mistakeTriggerCount: m.mistakeTriggerCount,
+      name: pickLocaleString(m.name, locale) ?? 'Bubi',
+      summonLabel: pickLocaleString(m.summonLabel, locale) ?? '',
+      idlePrompt: pickLocaleString(m.idlePrompt, locale) ?? '',
+      mistakePrompt: pickLocaleString(m.mistakePrompt, locale) ?? '',
+    };
+
+    const welcomeMessages = mapLocalizedMessageArray(
+      m.welcomeMessages,
+      refM.welcomeMessages,
+      locale,
+    );
+    if (welcomeMessages !== undefined) mascotOut.welcomeMessages = welcomeMessages;
+
+    const overconfidentMessages = mapLocalizedMessageArray(
+      m.overconfidentMessages,
+      refM.overconfidentMessages,
+      locale,
+    );
+    if (overconfidentMessages !== undefined) {
+      mascotOut.overconfidentMessages = overconfidentMessages;
+    }
+
+    const streakMessages = mapLocalizedMessageArray(m.streakMessages, refM.streakMessages, locale);
+    if (streakMessages !== undefined) mascotOut.streakMessages = streakMessages;
+
+    out.mascot = mascotOut;
+  }
+
+  if (Array.isArray(data.phases)) {
+    const refPhases = Array.isArray(referenceDoc?.phases)
+      ? (referenceDoc.phases as Array<Record<string, unknown>>)
+      : [];
+
+    out.phases = data.phases.map((rawPhase, idx) => {
+      const p =
+        rawPhase && typeof rawPhase === 'object' ? (rawPhase as Record<string, unknown>) : {};
+      const refP = refPhases[idx] || {};
+      const phaseRowId = typeof refP.id === 'string' ? refP.id : undefined;
+
+      const phaseOut: Record<string, unknown> = {
+        ...(phaseRowId ? { id: phaseRowId } : {}),
+        phaseId: p.phaseId,
+        sourceAlgorithmId: p.sourceAlgorithmId,
+        sourceView: p.sourceView,
+        askConfidence: p.askConfidence,
+        maxPoints: p.maxPoints,
+        title: pickLocaleString(p.title, locale) ?? '',
+        summary: pickLocaleString(p.summary, locale) ?? '',
+        mascotLine: pickLocaleString(p.mascotLine, locale) ?? '',
+        mascotMistakeLine: pickLocaleString(p.mascotMistakeLine, locale) ?? '',
+        hintCopy: pickLocaleString(p.hintCopy, locale) ?? '',
+        idleHelp: pickLocaleString(p.idleHelp, locale) ?? '',
+      };
+
+      if (p.customVideoId !== undefined) phaseOut.customVideoId = p.customVideoId;
+      if (p.debugCode !== undefined) phaseOut.debugCode = p.debugCode;
+      if (p.expectedCode !== undefined) phaseOut.expectedCode = p.expectedCode;
+      if (p.infoContent !== undefined) {
+        phaseOut.infoContent = pickLocaleRichText(p.infoContent, locale);
+      }
+      if (p.gapFillContent !== undefined) {
+        phaseOut.gapFillContent = pickLocaleString(p.gapFillContent, locale) ?? '';
+      }
+
+      if (Array.isArray(p.quiz)) {
+        const refQuiz = Array.isArray(refP.quiz)
+          ? (refP.quiz as Array<Record<string, unknown>>)
+          : [];
+        phaseOut.quiz = p.quiz.map((rawQ, qi) => {
+          const q = rawQ && typeof rawQ === 'object' ? (rawQ as Record<string, unknown>) : {};
+          const refQ = refQuiz[qi] || {};
+          const qId = typeof refQ.id === 'string' ? refQ.id : undefined;
+          const refOpts = Array.isArray(refQ.options)
+            ? (refQ.options as Array<Record<string, unknown>>)
+            : [];
+          const options = Array.isArray(q.options)
+            ? q.options.map((rawOpt, oi) => {
+                const opt =
+                  rawOpt && typeof rawOpt === 'object' ? (rawOpt as Record<string, unknown>) : {};
+                const refOpt = refOpts[oi] || {};
+                const optId = typeof refOpt.id === 'string' ? refOpt.id : undefined;
+                return {
+                  ...(optId ? { id: optId } : {}),
+                  option: pickLocaleString(opt.option ?? rawOpt, locale) ?? '',
+                };
+              })
+            : [];
+          return {
+            ...(qId ? { id: qId } : {}),
+            question: pickLocaleString(q.question, locale) ?? '',
+            options,
+            correctIndex: q.correctIndex,
+            explanation: pickLocaleString(q.explanation, locale) ?? '',
+          };
+        });
+      }
+
+      if (Array.isArray(p.matching)) {
+        const refMatching = Array.isArray(refP.matching)
+          ? (refP.matching as Array<Record<string, unknown>>)
+          : [];
+        phaseOut.matching = p.matching.map((rawM, mi) => {
+          const m = rawM && typeof rawM === 'object' ? (rawM as Record<string, unknown>) : {};
+          const refMatch = refMatching[mi] || {};
+          const mId = typeof refMatch.id === 'string' ? refMatch.id : undefined;
+          return {
+            ...(mId ? { id: mId } : {}),
+            left: pickLocaleString(m.left, locale) ?? '',
+            right: pickLocaleString(m.right, locale) ?? '',
+          };
+        });
+      }
+
+      if (Array.isArray(p.ordering)) {
+        const refOrdering = Array.isArray(refP.ordering)
+          ? (refP.ordering as Array<Record<string, unknown>>)
+          : [];
+        phaseOut.ordering = p.ordering.map((rawO, oi) => {
+          const o = rawO && typeof rawO === 'object' ? (rawO as Record<string, unknown>) : {};
+          const refOrder = refOrdering[oi] || {};
+          const oId = typeof refOrder.id === 'string' ? refOrder.id : undefined;
+          return {
+            ...(oId ? { id: oId } : {}),
+            text: pickLocaleString(o.text ?? rawO, locale) ?? '',
+          };
+        });
+      }
+
+      if (Array.isArray(p.gapFillOptions)) {
+        const refOpts = Array.isArray(refP.gapFillOptions)
+          ? (refP.gapFillOptions as Array<Record<string, unknown>>)
+          : [];
+        phaseOut.gapFillOptions = p.gapFillOptions.map((rawG, gi) => {
+          const g = rawG && typeof rawG === 'object' ? (rawG as Record<string, unknown>) : {};
+          const refOpt = refOpts[gi] || {};
+          const gId = typeof refOpt.id === 'string' ? refOpt.id : undefined;
+          return {
+            ...(gId ? { id: gId } : {}),
+            option: pickLocaleString(g.option ?? rawG, locale) ?? '',
+          };
+        });
+      }
+
+      if (Array.isArray(p.gapFillSolutions)) {
+        const refSols = Array.isArray(refP.gapFillSolutions)
+          ? (refP.gapFillSolutions as Array<Record<string, unknown>>)
+          : [];
+        phaseOut.gapFillSolutions = p.gapFillSolutions.map((rawS, si) => {
+          const s = rawS && typeof rawS === 'object' ? (rawS as Record<string, unknown>) : {};
+          const refSol = refSols[si] || {};
+          const sId = typeof refSol.id === 'string' ? refSol.id : undefined;
+          return {
+            ...(sId ? { id: sId } : {}),
+            solution: pickLocaleString(s.solution ?? rawS, locale) ?? '',
+          };
+        });
+      }
+
+      return phaseOut;
+    });
+  }
+
+  return out;
 }
 
 /**
@@ -104,20 +360,34 @@ export function sanitizePhase(
   if (phase.infoContent) {
     if (typeof phase.infoContent === 'object' && phase.infoContent !== null) {
       const infoObj = phase.infoContent as Record<string, unknown>;
-      result.infoContent = {
-        hu:
-          typeof infoObj.hu === 'object' && infoObj.hu !== null
-            ? infoObj.hu
-            : markdownToLexical(String(infoObj.hu || '')),
-        en:
-          typeof infoObj.en === 'object' && infoObj.en !== null
-            ? infoObj.en
-            : markdownToLexical(String(infoObj.en || infoObj.hu || '')),
-        ro:
-          typeof infoObj.ro === 'object' && infoObj.ro !== null
-            ? infoObj.ro
-            : markdownToLexical(String(infoObj.ro || infoObj.hu || '')),
-      };
+      const isSingleLocaleLexical =
+        'root' in infoObj && !('hu' in infoObj) && !('en' in infoObj) && !('ro' in infoObj);
+      if (isSingleLocaleLexical) {
+        result.infoContent = { hu: infoObj, en: infoObj, ro: infoObj };
+      } else {
+        const fallbackInfoVal =
+          (typeof infoObj.hu === 'object' && infoObj.hu !== null ? infoObj.hu : null) ||
+          (typeof infoObj.en === 'object' && infoObj.en !== null ? infoObj.en : null) ||
+          (typeof infoObj.ro === 'object' && infoObj.ro !== null ? infoObj.ro : null) ||
+          markdownToLexical(
+            String(
+              (typeof infoObj.hu === 'string' && infoObj.hu) ||
+                (typeof infoObj.en === 'string' && infoObj.en) ||
+                (typeof infoObj.ro === 'string' && infoObj.ro) ||
+                '',
+            ),
+          );
+        const resolveLocaleInfo = (val: unknown) => {
+          if (typeof val === 'object' && val !== null) return val;
+          if (typeof val === 'string' && val.trim()) return markdownToLexical(val);
+          return fallbackInfoVal;
+        };
+        result.infoContent = {
+          hu: resolveLocaleInfo(infoObj.hu),
+          en: resolveLocaleInfo(infoObj.en),
+          ro: resolveLocaleInfo(infoObj.ro),
+        };
+      }
     } else {
       const md = String(phase.infoContent || '');
       const lex = markdownToLexical(md);
@@ -128,23 +398,32 @@ export function sanitizePhase(
   // Quiz questions
   if (Array.isArray(phase.quiz) && phase.quiz.length > 0) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    result.quiz = phase.quiz.map((q: any) => ({
-      question: toLocalized(q.question, 'Kérdés'),
-      options: Array.isArray(q.options)
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          q.options.map((opt: any) => ({
-            option: toLocalized(
-              typeof opt === 'object' && opt?.option ? opt.option : opt,
-              'Válaszlehetőség',
-            ),
-          }))
-        : [
-            { option: toLocalized('A válasz', 'Option A') },
-            { option: toLocalized('B válasz', 'Option B') },
-          ],
-      correctIndex: Math.max(0, Number(q.correctIndex) || 0),
-      explanation: toLocalized(q.explanation, 'Magyarázat'),
-    }));
+    result.quiz = phase.quiz.map((q: any) => {
+      const options =
+        Array.isArray(q.options) && q.options.length > 0
+          ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            q.options.map((opt: any) => ({
+              option: toLocalized(
+                typeof opt === 'object' && opt?.option ? opt.option : opt,
+                'Válaszlehetőség',
+              ),
+            }))
+          : [
+              { option: toLocalized('A válasz', 'Option A') },
+              { option: toLocalized('B válasz', 'Option B') },
+            ];
+      const maxIdx = Math.max(0, options.length - 1);
+      const rawIdx = Number(q.correctIndex);
+      const correctIndex = Number.isFinite(rawIdx)
+        ? Math.min(maxIdx, Math.max(0, Math.trunc(rawIdx)))
+        : 0;
+      return {
+        question: toLocalized(q.question, 'Kérdés'),
+        options,
+        correctIndex,
+        explanation: toLocalized(q.explanation, 'Magyarázat'),
+      };
+    });
   }
 
   // Matching
@@ -180,7 +459,8 @@ export function sanitizePhase(
       mergedOptions.push({ option: loc });
     };
 
-    if (Array.isArray(phase.gapFillOptions)) {
+    const hasDecoysField = Array.isArray(phase.gapFillDecoys);
+    if (!hasDecoysField && Array.isArray(phase.gapFillOptions)) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       phase.gapFillOptions.forEach((g: any) =>
         pushOption(typeof g === 'object' && g?.option ? g.option : g),
@@ -194,15 +474,13 @@ export function sanitizePhase(
         return { solution: toLocalized(val, '') };
       });
     }
-    if (Array.isArray(phase.gapFillDecoys)) {
+    if (hasDecoysField) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       phase.gapFillDecoys.forEach((d: any) =>
         pushOption(typeof d === 'object' && d?.decoy ? d.decoy : d),
       );
     }
-    if (mergedOptions.length > 0) {
-      result.gapFillOptions = mergedOptions;
-    }
+    result.gapFillOptions = mergedOptions;
   }
 
   return result;
@@ -342,10 +620,21 @@ export function buildPayloadCourseData(input: any): Record<string, unknown> {
     estimatedMinutes: Math.max(1, Number(estimatedMinutes) || 20),
     visibility: visibility === 'private' ? 'private' : 'public',
     isOfficial: Boolean(isOfficial),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    phases: (Array.isArray(phases) ? phases : []).map((p: any, idx: number) =>
-      sanitizePhase(p, idx, slug),
-    ),
+    phases: (() => {
+      const usedPhaseIds = new Set<string>();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (Array.isArray(phases) ? phases : []).map((p: any, idx: number) => {
+        const sanitized = sanitizePhase(p, idx, slug);
+        let pid = String(sanitized.phaseId || `phase-${idx + 1}`).trim();
+        if (!pid) pid = `phase-${idx + 1}`;
+        while (usedPhaseIds.has(pid)) {
+          pid = `${pid}-${idx + 1}`;
+        }
+        usedPhaseIds.add(pid);
+        sanitized.phaseId = pid;
+        return sanitized;
+      });
+    })(),
     mascot: sanitizeMascot(mascot),
     accentColor: accentColor || '#269984',
     icon: icon || '📘',

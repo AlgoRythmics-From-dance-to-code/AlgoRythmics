@@ -267,6 +267,7 @@ export const useAlgorithmStore = create<AlgorithmState>()(
           case 'alive':
           case 'final-challenge':
             updates.aliveCompleted = false;
+            updates.aliveHelpUsed = false;
             updates.aliveBestScore = 0;
             updates.aliveCodeSubmissions = 0;
             updates.aliveLastCode = '';
@@ -506,16 +507,24 @@ export const useAlgorithmStore = create<AlgorithmState>()(
         });
 
         // Smart points subtraction:
-        // Instead of re-summing everything (which breaks legacy points missing from map),
-        // we identify exactly which phases are being removed and subtract their points.
-        const removedIds = (current.completedPhases || []).filter(
-          (id) => !nextCompleted.includes(id),
-        );
+        // Include both completed phases and uncompleted phases with partial phasePoints from phaseIndex onward.
+        const keptSet = new Set(keptPhaseIds);
+        const removedIdsSet = new Set<string>(phaseIds.slice(phaseIndex));
+        (current.completedPhases || []).forEach((id) => {
+          if (!keptSet.has(id)) removedIdsSet.add(id);
+        });
+        Object.keys(current.phasePoints || {}).forEach((id) => {
+          if (!keptSet.has(id)) removedIdsSet.add(id);
+        });
+        const removedIds = Array.from(removedIdsSet);
 
         let pointsToRemove = 0;
         removedIds.forEach((id) => {
-          // Subtract either the recorded points or 10 if missing (legacy baseline)
-          pointsToRemove += current.phasePoints?.[id]?.earned ?? 10;
+          if (current.phasePoints?.[id]) {
+            pointsToRemove += current.phasePoints[id].earned ?? 0;
+          } else if ((current.completedPhases || []).includes(id)) {
+            pointsToRemove += 10;
+          }
         });
 
         const nextPoints = Math.max(0, (current.points || 0) - pointsToRemove);

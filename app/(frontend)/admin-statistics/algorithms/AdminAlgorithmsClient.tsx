@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import {
@@ -22,6 +22,7 @@ import {
   Video,
 } from 'lucide-react';
 import { ROUTES, ROLES, ALGORITHMS } from '../../../../lib/constants';
+import { useLocale } from '../../../i18n/LocaleProvider';
 
 interface AlgorithmHesitationItem {
   algorithmId: string;
@@ -113,6 +114,7 @@ interface AlgorithmStatisticsData {
 }
 
 export default function AdminAlgorithmsClient() {
+  const { t, locale } = useLocale();
   const { data: session, status } = useSession();
   const user = session?.user as { role?: string } | undefined;
   const isAdminOrEditor = user?.role === ROLES.ADMIN || user?.role === ROLES.EDITOR;
@@ -127,6 +129,38 @@ export default function AdminAlgorithmsClient() {
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(isAdminOrEditor ? true : null);
   const [error, setError] = useState<string | null>(null);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!exportDropdownOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [exportDropdownOpen]);
+
+  const getAlgoDisplayName = useCallback(
+    (algoId: string) => {
+      const key = `algorithms.list.${algoId}.name`;
+      const translated = t(key);
+      if (translated && translated !== key) return translated;
+      return algoId
+        .split('-')
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+    },
+    [t],
+  );
 
   const fetchStats = useCallback(async () => {
     try {
@@ -135,25 +169,26 @@ export default function AdminAlgorithmsClient() {
       const params = new URLSearchParams({
         timeRange,
         algorithmId: selectedAlgo,
+        locale,
       });
 
       const res = await fetch(`/api/admin/statistics?${params.toString()}`, { cache: 'no-store' });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
           setIsAuthorized(false);
-          throw new Error('Nincs admin jogosultságod az algoritmus-statisztikák megtekintéséhez.');
+          throw new Error(t('admin_stats.algo_err_unauthorized'));
         }
-        throw new Error('Nem sikerült betölteni az algoritmus adatokat.');
+        throw new Error(t('admin_stats.algo_err_load_failed'));
       }
       const json: AlgorithmStatisticsData = await res.json();
       setIsAuthorized(true);
       setData(json);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Váratlan hiba történt.');
+      setError(err instanceof Error ? err.message : t('admin_stats.algo_err_unexpected'));
     } finally {
       setLoading(false);
     }
-  }, [timeRange, selectedAlgo]);
+  }, [timeRange, selectedAlgo, locale, t]);
 
   useEffect(() => {
     fetchStats();
@@ -180,12 +215,12 @@ export default function AdminAlgorithmsClient() {
       return `"${neutralized.replace(/"/g, '""')}"`;
     };
     const header = [
-      'Algoritmus',
-      'Hibaarany (%)',
-      'Gondolkodasi ido (mp)',
-      'Osszes hiba',
-      'Tippek',
-      'Befejezve (db)',
+      t('admin_stats.algo_csv_header_algo'),
+      t('admin_stats.algo_csv_header_err'),
+      t('admin_stats.algo_csv_header_hes'),
+      t('admin_stats.algo_csv_header_mistakes'),
+      t('admin_stats.algo_csv_header_hints'),
+      t('admin_stats.algo_csv_header_completed'),
     ]
       .map(sanitizeCell)
       .join(';');
@@ -193,7 +228,7 @@ export default function AdminAlgorithmsClient() {
       [
         a.algorithmId,
         `${a.errorRate}%`,
-        `${a.averageHesitationSeconds} mp`,
+        `${a.averageHesitationSeconds} ${t('admin_stats.sec_unit')}`,
         a.totalMistakes,
         a.hintsUsed,
         a.completedCount,
@@ -247,7 +282,7 @@ export default function AdminAlgorithmsClient() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#0a0a0a] space-y-4">
         <div className="animate-spin rounded-full h-12 w-12 border-3 border-[#269984] border-t-transparent" />
-        <p className="text-sm font-bold text-slate-500">Algoritmus statisztikák betöltése...</p>
+        <p className="text-sm font-bold text-slate-500">{t('admin_stats.algo_loading')}</p>
       </div>
     );
   }
@@ -261,17 +296,16 @@ export default function AdminAlgorithmsClient() {
             <Shield className="w-8 h-8" />
           </div>
           <h2 className="text-2xl font-bold font-montserrat text-gray-900 dark:text-white">
-            Admin Jogosultság Szükséges
+            {t('admin_stats.algo_access_title')}
           </h2>
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Az önálló algoritmusok rendszerszintű elemzése kizárólag adminisztrátorok számára érhető
-            el.
+            {t('admin_stats.algo_access_desc')}
           </p>
           <Link
             href={ROUTES.HOME}
             className="inline-block mt-4 px-6 py-3 bg-[#269984] text-white rounded-xl font-bold font-montserrat hover:bg-[#208270] transition-colors"
           >
-            Vissza a Főoldalra
+            {t('admin_stats.back_to_home')}
           </Link>
         </div>
       </div>
@@ -285,14 +319,14 @@ export default function AdminAlgorithmsClient() {
         <div className="max-w-md w-full bg-white dark:bg-[#151515] p-8 rounded-3xl border border-red-200 dark:border-red-500/20 text-center shadow-xl space-y-4">
           <AlertTriangle className="w-12 h-12 text-red-500 mx-auto" />
           <h2 className="text-xl font-bold font-montserrat text-gray-900 dark:text-white">
-            Nem sikerült betölteni a statisztikákat
+            {t('admin_stats.error_title')}
           </h2>
           <p className="text-sm text-gray-600 dark:text-gray-400">{error}</p>
           <button
             onClick={fetchStats}
             className="px-6 py-2.5 bg-[#269984] text-white rounded-xl font-bold font-montserrat hover:bg-[#208270] transition-colors cursor-pointer"
           >
-            Újrapróbálkozás
+            {t('admin_stats.algo_retry')}
           </button>
         </div>
       </div>
@@ -311,12 +345,12 @@ export default function AdminAlgorithmsClient() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-all"
             >
               <BookOpen className="w-4 h-4 text-[#269984]" />
-              <span>📚 Kurzusok Statisztikája</span>
+              <span>{t('admin_stats.algo_switch_courses')}</span>
             </Link>
 
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#269984] text-white shadow-sm text-xs font-bold transition-all">
               <Zap className="w-4 h-4 text-amber-300" />
-              <span>⚡ Sima Algoritmusok (Admin Nézet)</span>
+              <span>{t('admin_stats.algo_switch_algos')}</span>
             </div>
           </div>
 
@@ -328,14 +362,14 @@ export default function AdminAlgorithmsClient() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl sm:text-3xl font-black font-montserrat tracking-tight text-gray-900 dark:text-white">
-                    Admin Algoritmus Elemzés & Hibaarány Térkép
+                    {t('admin_stats.algo_page_title')}
                   </h1>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-                    Önálló algoritmusok
+                    {t('admin_stats.algo_page_badge')}
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                  Összehasonlítás hibaarány, gondolkodási idő, segítségkérések és videóhatás alapján
+                  {t('admin_stats.algo_page_subtitle')}
                 </p>
               </div>
             </div>
@@ -346,20 +380,20 @@ export default function AdminAlgorithmsClient() {
                 type="button"
                 onClick={fetchStats}
                 disabled={loading}
-                title="Adatok frissítése"
+                title={t('admin_stats.refresh')}
                 className="p-2.5 rounded-xl border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#269984]' : ''}`} />
               </button>
 
-              <div className="relative">
+              <div className="relative" ref={exportMenuRef}>
                 <button
                   type="button"
                   onClick={() => setExportDropdownOpen(!exportDropdownOpen)}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-gray-800 dark:text-gray-200 font-bold text-xs hover:border-[#269984] transition-all shadow-sm"
                 >
                   <Download className="w-4 h-4 text-[#269984]" />
-                  <span>Export</span>
+                  <span>{t('admin_stats.export')}</span>
                 </button>
 
                 {exportDropdownOpen && (
@@ -370,7 +404,7 @@ export default function AdminAlgorithmsClient() {
                       className="w-full text-left px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2"
                     >
                       <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
-                      <span>Hibaarány térkép (CSV)</span>
+                      <span>{t('admin_stats.algo_export_csv')}</span>
                     </button>
                     <button
                       type="button"
@@ -378,7 +412,7 @@ export default function AdminAlgorithmsClient() {
                       className="w-full text-left px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2"
                     >
                       <FileCode className="w-4 h-4 text-blue-500" />
-                      <span>Teljes elemzés (JSON)</span>
+                      <span>{t('admin_stats.algo_export_json')}</span>
                     </button>
                   </div>
                 )}
@@ -391,10 +425,10 @@ export default function AdminAlgorithmsClient() {
             {/* Time Range Pills */}
             <div className="flex items-center bg-gray-100 dark:bg-white/5 p-1 rounded-xl border border-gray-200 dark:border-white/5">
               {[
-                { id: '7d', label: '7 nap' },
-                { id: '30d', label: '30 nap' },
-                { id: '90d', label: '90 nap' },
-                { id: 'all', label: 'Mind' },
+                { id: '7d', label: t('admin_stats.time_7d') },
+                { id: '30d', label: t('admin_stats.time_30d') },
+                { id: '90d', label: t('admin_stats.time_90d') },
+                { id: 'all', label: t('admin_stats.time_all') },
               ].map((pill) => (
                 <button
                   key={pill.id}
@@ -419,10 +453,12 @@ export default function AdminAlgorithmsClient() {
                 onChange={(e) => setSelectedAlgo(e.target.value)}
                 className="bg-transparent text-xs font-bold text-gray-700 dark:text-gray-200 outline-none"
               >
-                <option value="all">Minden algoritmus</option>
+                <option value="all" className="dark:bg-slate-900">
+                  {t('admin_stats.all_algorithms')}
+                </option>
                 {ALGORITHMS.map((algo) => (
                   <option key={algo.id} value={algo.id} className="dark:bg-slate-900">
-                    {algo.id}
+                    {getAlgoDisplayName(algo.id)}
                   </option>
                 ))}
               </select>
@@ -435,7 +471,7 @@ export default function AdminAlgorithmsClient() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Keresés algoritmus vagy lépés szerint..."
+                placeholder={t('admin_stats.algo_search_placeholder')}
                 className="w-full pl-9 pr-4 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 text-xs text-gray-800 dark:text-gray-100 focus:outline-none focus:border-[#269984]"
               />
             </div>
@@ -447,56 +483,57 @@ export default function AdminAlgorithmsClient() {
           <div className="p-6 rounded-3xl bg-white dark:bg-[#121212] border border-blue-500/20 shadow-sm space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold font-montserrat uppercase tracking-wider text-gray-400">
-                Gyakorló Diákok
+                {t('admin_stats.algo_kpi_learners')}
               </span>
               <Users className="w-5 h-5 text-blue-500" />
             </div>
             <div className="text-3xl font-black font-montserrat text-gray-900 dark:text-white">
               {data?.kpis.algorithmLearnersCount ?? data?.kpis.activeLearnersCount ?? 0}
             </div>
-            <p className="text-xs text-gray-500">Önálló algoritmusokat gyakorló tanulók</p>
+            <p className="text-xs text-gray-500">{t('admin_stats.algo_kpi_learners_sub')}</p>
           </div>
 
           <div className="p-6 rounded-3xl bg-white dark:bg-[#121212] border border-emerald-500/20 shadow-sm space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold font-montserrat uppercase tracking-wider text-gray-400">
-                Befejezett Algoritmusok
+                {t('admin_stats.algo_kpi_completed')}
               </span>
               <CheckCircle2 className="w-5 h-5 text-emerald-500" />
             </div>
             <div className="text-3xl font-black font-montserrat text-gray-900 dark:text-white">
-              {data?.kpis.totalAlgorithmsCompleted ?? 0} db
+              {data?.kpis.totalAlgorithmsCompleted ?? 0} {t('admin_stats.pcs_unit')}
             </div>
-            <p className="text-xs text-gray-500">100%-os elsajátítási arány</p>
+            <p className="text-xs text-gray-500">{t('admin_stats.kpi_completed_courses_sub')}</p>
           </div>
 
           <div className="p-6 rounded-3xl bg-white dark:bg-[#121212] border border-purple-500/20 shadow-sm space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold font-montserrat uppercase tracking-wider text-gray-400">
-                Átlagos Gondolkodási Idő
+                {t('admin_stats.kpi_avg_hesitation')}
               </span>
               <Brain className="w-5 h-5 text-purple-500" />
             </div>
             <div className="text-3xl font-black font-montserrat text-gray-900 dark:text-white">
-              {data?.kpis.avgHesitationSeconds ?? 0} mp
+              {data?.kpis.avgHesitationSeconds ?? 0} {t('admin_stats.sec_unit')}
             </div>
-            <p className="text-xs text-gray-500">Döntési és lépési reflexió</p>
+            <p className="text-xs text-gray-500">{t('admin_stats.kpi_avg_hesitation_sub')}</p>
           </div>
 
           <div className="p-6 rounded-3xl bg-white dark:bg-[#121212] border border-[#269984]/20 shadow-sm space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold font-montserrat uppercase tracking-wider text-gray-400">
-                Videó Hatékonyság
+                {t('admin_stats.algo_kpi_video_eff')}
               </span>
               <Video className="w-5 h-5 text-[#269984]" />
             </div>
             <div className="text-3xl font-black font-montserrat text-[#269984]">
               {(() => {
                 const v = data?.pedagogy?.videoErrorReductionPercent ?? 0;
-                return v > 0 ? `-${v}% hiba` : v < 0 ? `+${Math.abs(v)}% hiba` : '0% hiba';
+                const ew = t('admin_stats.errors_word');
+                return v > 0 ? `-${v}% ${ew}` : v < 0 ? `+${Math.abs(v)}% ${ew}` : `0% ${ew}`;
               })()}
             </div>
-            <p className="text-xs text-gray-500">A táncvideót megnéző diákoknál</p>
+            <p className="text-xs text-gray-500">{t('admin_stats.algo_kpi_video_eff_sub')}</p>
           </div>
         </div>
 
@@ -512,7 +549,7 @@ export default function AdminAlgorithmsClient() {
             }`}
           >
             <BarChart3 className="w-4 h-4" />
-            <span>1. Algoritmusok Nehézségi & Hibaarány Térképe</span>
+            <span>{t('admin_stats.algo_tab_heatmap')}</span>
           </button>
 
           <button
@@ -525,7 +562,9 @@ export default function AdminAlgorithmsClient() {
             }`}
           >
             <AlertCircle className="w-4 h-4" />
-            <span>2. Lépések & Elakadási Gócpontok ({filteredBottlenecks.length})</span>
+            <span>
+              {t('admin_stats.algo_tab_bottlenecks', { count: filteredBottlenecks.length })}
+            </span>
           </button>
 
           <button
@@ -538,7 +577,7 @@ export default function AdminAlgorithmsClient() {
             }`}
           >
             <Brain className="w-4 h-4" />
-            <span>3. Kognitív & Módszertani Elemzés</span>
+            <span>{t('admin_stats.algo_tab_cognition')}</span>
           </button>
         </div>
 
@@ -549,10 +588,10 @@ export default function AdminAlgorithmsClient() {
           <div className="bg-white dark:bg-[#121212] border border-gray-200 dark:border-white/10 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 animate-in fade-in duration-200">
             <div>
               <h3 className="text-xl font-bold font-montserrat text-gray-900 dark:text-white">
-                Algoritmusok Nehézségi & Hibaarány Térképe
+                {t('admin_stats.algo_difficulty_map')}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Összehasonlítás hibaarány, gondolkodási idő és segítségkérések alapján
+                {t('admin_stats.algo_difficulty_subtitle')}
               </p>
             </div>
 
@@ -560,23 +599,18 @@ export default function AdminAlgorithmsClient() {
               <table className="w-full text-left text-xs font-montserrat">
                 <thead>
                   <tr className="border-b border-gray-200 dark:border-white/10 text-gray-400 uppercase tracking-wider text-[11px]">
-                    <th className="pb-3 font-bold">Algoritmus</th>
-                    <th className="pb-3 font-bold">Hibaarány</th>
-                    <th className="pb-3 font-bold">Gondolkodási Idő</th>
-                    <th className="pb-3 font-bold">Összes Hiba</th>
-                    <th className="pb-3 font-bold">Tippek</th>
-                    <th className="pb-3 font-bold text-right">Befejezve</th>
+                    <th className="pb-3 font-bold">{t('admin_stats.col_algorithm')}</th>
+                    <th className="pb-3 font-bold">{t('admin_stats.col_error_rate')}</th>
+                    <th className="pb-3 font-bold">{t('admin_stats.col_hesitation')}</th>
+                    <th className="pb-3 font-bold">{t('admin_stats.col_total_errors')}</th>
+                    <th className="pb-3 font-bold">{t('admin_stats.col_hints')}</th>
+                    <th className="pb-3 font-bold text-right">{t('admin_stats.col_completed')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-white/5">
                   {filteredAlgorithms.map((algo) => {
                     const isHigh = algo.errorRate >= 30;
                     const isMedium = algo.errorRate >= 20 && algo.errorRate < 30;
-
-                    const formattedName = algo.algorithmId
-                      .split('-')
-                      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                      .join(' ');
 
                     return (
                       <tr
@@ -589,7 +623,7 @@ export default function AdminAlgorithmsClient() {
                       >
                         <td className="py-4 font-bold text-sm text-gray-900 dark:text-white flex items-center gap-2">
                           <span className="group-hover:text-purple-600 transition-colors">
-                            {formattedName}
+                            {getAlgoDisplayName(algo.algorithmId)}
                           </span>
                         </td>
                         <td className="py-4">
@@ -620,14 +654,14 @@ export default function AdminAlgorithmsClient() {
                           </div>
                         </td>
                         <td className="py-4 font-medium text-gray-700 dark:text-gray-300">
-                          {algo.averageHesitationSeconds} mp
+                          {algo.averageHesitationSeconds} {t('admin_stats.sec_unit')}
                         </td>
                         <td className="py-4 font-bold text-gray-900 dark:text-white">
                           {algo.totalMistakes}
                         </td>
                         <td className="py-4 text-gray-500">{algo.hintsUsed}</td>
                         <td className="py-4 text-right font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {algo.completedCount} db
+                          {algo.completedCount} {t('admin_stats.pcs_unit')}
                         </td>
                       </tr>
                     );
@@ -646,17 +680,17 @@ export default function AdminAlgorithmsClient() {
             <div>
               <h3 className="text-xl font-bold font-montserrat text-gray-900 dark:text-white flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 text-amber-500" />
-                <span>Top Elakadási Pontok & Lépések</span>
+                <span>{t('admin_stats.algo_bottlenecks_title')}</span>
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Konkrét feladatlépések és kódkiegészítések, ahol a diákok hezitálnak és hibáznak
+                {t('admin_stats.algo_bottlenecks_subtitle')}
               </p>
             </div>
 
             {filteredBottlenecks.length === 0 ? (
               <div className="p-12 text-center border border-dashed border-gray-200 dark:border-white/10 rounded-2xl">
                 <p className="text-sm font-bold text-gray-600">
-                  Nincs rögzített elakadás ehhez a szűréshez.
+                  {t('admin_stats.algo_bottlenecks_empty')}
                 </p>
               </div>
             ) : (
@@ -668,13 +702,13 @@ export default function AdminAlgorithmsClient() {
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-sm text-gray-900 dark:text-white capitalize">
-                        {b.algorithmId.replace('-', ' ')}
+                        {getAlgoDisplayName(b.algorithmId)}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 uppercase">
                         {b.tab === 'control'
-                          ? 'Irányítás'
+                          ? t('admin_stats.algo_tab_control')
                           : b.tab === 'create'
-                            ? 'Kódkiegészítés'
+                            ? t('admin_stats.algo_tab_create')
                             : b.tab}
                       </span>
                     </div>
@@ -686,11 +720,11 @@ export default function AdminAlgorithmsClient() {
                     <div className="flex items-center justify-between text-xs pt-2 border-t border-gray-200/60 dark:border-white/5">
                       <span className="text-rose-600 dark:text-rose-400 font-extrabold flex items-center gap-1">
                         <AlertTriangle className="w-3.5 h-3.5" />
-                        {b.mistakeCount} rögzített hiba
+                        {t('admin_stats.algo_mistakes_recorded', { count: b.mistakeCount })}
                       </span>
                       <span className="text-gray-500 flex items-center gap-1 font-medium">
                         <Clock className="w-3.5 h-3.5" />
-                        {b.avgHesitationSeconds} mp hezitálás
+                        {t('admin_stats.algo_hesitation_sec', { sec: b.avgHesitationSeconds })}
                       </span>
                     </div>
                   </div>
@@ -710,39 +744,48 @@ export default function AdminAlgorithmsClient() {
               <div>
                 <h3 className="text-xl font-bold font-montserrat text-gray-900 dark:text-white flex items-center gap-2">
                   <Video className="w-5 h-5 text-[#269984]" />
-                  <span>Táncvideó Pedagógiai Hatása a Hibacsökkentésre</span>
+                  <span>{t('admin_stats.algo_video_title')}</span>
                 </h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Összehasonlítás a videót végignéző és a videót kihagyó diákok hibaszáma között
+                  {t('admin_stats.algo_video_subtitle')}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                    Videót Végignéző Tanulók
+                    {t('admin_stats.algo_video_with')}
                   </span>
                   <div className="text-3xl font-black font-montserrat text-emerald-600 dark:text-emerald-400">
-                    {data?.pedagogy?.avgMistakesWithVideo ?? 0} hiba / menet
+                    {t('admin_stats.algo_errors_per_run', {
+                      count: data?.pedagogy?.avgMistakesWithVideo ?? 0,
+                    })}
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    A vizuális-auditív alapozás segít a memóriarögzítésben.
+                    {t('admin_stats.algo_video_with_desc')}
                   </p>
                 </div>
 
                 <div className="p-5 rounded-2xl bg-rose-500/10 border border-rose-500/20 space-y-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
-                    Videót Kihagyó Tanulók
+                    {t('admin_stats.algo_video_without')}
                   </span>
                   <div className="text-3xl font-black font-montserrat text-rose-600 dark:text-rose-400">
-                    {data?.pedagogy?.avgMistakesWithoutVideo ?? 0} hiba / menet
+                    {t('admin_stats.algo_errors_per_run', {
+                      count: data?.pedagogy?.avgMistakesWithoutVideo ?? 0,
+                    })}
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
                     {(data?.pedagogy?.avgMistakesWithVideo ?? 0) > 0 &&
                     (data?.pedagogy?.avgMistakesWithoutVideo ?? 0) >
                       (data?.pedagogy?.avgMistakesWithVideo ?? 0)
-                      ? `${(data!.pedagogy!.avgMistakesWithoutVideo / data!.pedagogy!.avgMistakesWithVideo).toFixed(1)}x több döntési hibát vétenek az irányítás fázisban.`
-                      : 'Vizuális alapozás nélkül nagyobb a döntési bizonytalanság.'}
+                      ? t('admin_stats.algo_video_without_more', {
+                          ratio: (
+                            data!.pedagogy!.avgMistakesWithoutVideo /
+                            data!.pedagogy!.avgMistakesWithVideo
+                          ).toFixed(1),
+                        })
+                      : t('admin_stats.algo_video_without_fallback')}
                   </p>
                 </div>
               </div>
@@ -752,17 +795,23 @@ export default function AdminAlgorithmsClient() {
             <div className="bg-white dark:bg-[#121212] border border-gray-200 dark:border-white/10 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
               <h3 className="text-lg font-bold font-montserrat text-gray-900 dark:text-white flex items-center gap-2">
                 <Brain className="w-5 h-5 text-purple-500" />
-                <span>Post-Error Slowing (PES) – Hiba utáni megfontoltság</span>
+                <span>{t('admin_stats.algo_pes_title')}</span>
               </h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                A hibát vétő tanulók átlagosan{' '}
+                {t('admin_stats.algo_pes_lead')}{' '}
                 <strong className="text-purple-600 dark:text-purple-400 font-extrabold">
-                  +{data?.pedagogy?.pesSlowdownPercentage ?? 0}%-kal több időt
+                  {(() => {
+                    const pes = data?.pedagogy?.pesSlowdownPercentage ?? 0;
+                    return t('admin_stats.algo_pes_time_diff', {
+                      val: `${pes > 0 ? '+' : ''}${pes}`,
+                    });
+                  })()}
                 </strong>{' '}
-                töltenek el a következő lépés átgondolásával (
-                {Math.round(((data?.pedagogy?.avgPostErrorDurationMs ?? 0) / 1000) * 10) / 10} mp vs{' '}
-                {Math.round(((data?.pedagogy?.avgNormalDurationMs ?? 0) / 1000) * 10) / 10} mp
-                normál idő). Ez egészséges kognitív reflexiót jelez.
+                {t('admin_stats.algo_pes_mid')}
+                {Math.round(((data?.pedagogy?.avgPostErrorDurationMs ?? 0) / 1000) * 10) / 10}{' '}
+                {t('admin_stats.algo_pes_vs')}{' '}
+                {Math.round(((data?.pedagogy?.avgNormalDurationMs ?? 0) / 1000) * 10) / 10}{' '}
+                {t('admin_stats.algo_pes_tail')}
               </p>
             </div>
           </div>

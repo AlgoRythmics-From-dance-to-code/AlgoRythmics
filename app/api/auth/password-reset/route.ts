@@ -25,6 +25,7 @@ export async function POST(req: Request) {
         password,
       },
       overrideAccess: true,
+      context: { isPasswordReset: true },
     });
     return NextResponse.json({
       title: t('login.reset_password_success_title'),
@@ -73,6 +74,7 @@ export async function GET(req: Request) {
       limit: 1,
       depth: 0,
       overrideAccess: true,
+      showHiddenFields: true,
     });
 
     if (!users.docs.length) {

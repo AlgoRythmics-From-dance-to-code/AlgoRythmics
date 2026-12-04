@@ -12,6 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAnalytics } from '../../hooks/useAnalytics';
+import { useSession } from 'next-auth/react';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { getAlgorithmNodes, type AlgorithmNode } from '../../../lib/algorithms/nodeDefinitions';
 import {
@@ -87,6 +88,7 @@ type Mode = 'code' | 'nodes';
 
 export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisualizerProps) {
   const { t } = useLocale();
+  const { status: sessionStatus } = useSession();
   const { trackEvent, updateProgress } = useAnalytics(algorithmId, 'alive');
   const { algorithmProgress, resetAlgorithmProgressTab } = useAlgorithmStore();
   const progress = algorithmProgress[algorithmId] || EMPTY_PROGRESS;
@@ -110,10 +112,12 @@ export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisuali
       }),
       [algorithmId, mode, helpUsed, progress],
     ),
+    !!progress.aliveCompleted,
   );
 
   // Unified Reset Function for the component
   const handleReset = useCallback(() => {
+    setHelpUsed(false);
     // 1. Update local store
     resetAlgorithmProgressTab(algorithmId, 'alive');
 
@@ -121,6 +125,7 @@ export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisuali
     updateProgress(
       {
         aliveCompleted: false,
+        aliveHelpUsed: false,
         aliveBestScore: 0,
         aliveCodeSubmissions: 0,
         aliveLastCode: '',
@@ -130,24 +135,26 @@ export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisuali
       true, // syncNow
     );
 
-    // 3. Immediate Sync to Backend (Comprehensive)
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [algorithmId]: store.algorithmProgress[algorithmId],
-        },
-      }),
-    }).catch((err) => console.error('[Alive] Failed to sync reset:', err));
+    // 3. Immediate Sync to Backend when authenticated
+    if (sessionStatus === 'authenticated') {
+      const store = useAlgorithmStore.getState();
+      fetch('/api/account/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          completedIds: store.completedIds,
+          visualizerProgress: store.visualizerProgress,
+          algorithmProgress: {
+            [algorithmId]: store.algorithmProgress[algorithmId],
+          },
+        }),
+      }).catch((err) => console.error('[Alive] Failed to sync reset:', err));
+    }
 
     trackEvent('alive_reset');
     startTime.current = Date.now();
     lastTickRef.current = Date.now();
-  }, [algorithmId, resetAlgorithmProgressTab, trackEvent, updateProgress]);
+  }, [algorithmId, resetAlgorithmProgressTab, sessionStatus, trackEvent, updateProgress]);
 
   const progressRef = useRef(progress);
   React.useEffect(() => {
@@ -226,12 +233,29 @@ function CodeMode({
   t,
   onMistake,
 }: CodeModeProps) {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => progress?.aliveLastCode || '');
   const [result, setResult] = useState<CodeAnalysisResult | null>(null);
-  const [submissions, setSubmissions] = useState(0);
+  const [submissions, setSubmissions] = useState(() => progress?.aliveCodeSubmissions || 0);
   const [isRunning, setIsRunning] = useState(false);
   const runIdRef = useRef(0);
   const isMountedRef = useRef(true);
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const prevAlgoIdRef = useRef(algorithmId);
+  const hasHydratedCodeRef = useRef(Boolean(progress?.aliveLastCode));
+
+  // Restore saved code if store hydrates once or algorithmId changes (without blocking manual clear)
+  useEffect(() => {
+    if (prevAlgoIdRef.current !== algorithmId) {
+      prevAlgoIdRef.current = algorithmId;
+      hasHydratedCodeRef.current = Boolean(progress?.aliveLastCode);
+      setCode(progress?.aliveLastCode || '');
+      setSubmissions(progress?.aliveCodeSubmissions || 0);
+      setResult(null);
+    } else if (!hasHydratedCodeRef.current && progress?.aliveLastCode) {
+      hasHydratedCodeRef.current = true;
+      setCode(progress.aliveLastCode);
+    }
+  }, [algorithmId, progress?.aliveLastCode, progress?.aliveCodeSubmissions]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -322,6 +346,7 @@ function CodeMode({
     setIsRunning(false);
     setCode('');
     setResult(null);
+    setSubmissions(0);
     handleReset();
   };
 
@@ -378,15 +403,17 @@ function CodeMode({
           <div className="w-3 h-3 rounded-full bg-green-500/60" />
           <span className="ml-3 text-xs font-mono text-gray-500">JavaScript</span>
         </div>
-        <div className="relative">
+        <div className="relative overflow-hidden">
           {/* Line numbers */}
-          <div className="absolute left-0 top-0 bottom-0 w-10 bg-[#1a1a2e] dark:bg-[#0a0a0a] border-r border-white/5 flex flex-col items-end pr-2 pt-4 pointer-events-none">
+          <div
+            ref={gutterRef}
+            className="absolute left-0 top-0 bottom-0 w-10 bg-[#1a1a2e] dark:bg-[#0a0a0a] border-r border-white/5 flex flex-col items-end pr-2 pt-4 pb-4 overflow-hidden pointer-events-none select-none"
+          >
             {code.split('\n').map((_, i) => (
-              <span key={i} className="text-xs font-mono text-gray-600 leading-6">
+              <span key={i} className="text-xs font-mono text-gray-600 leading-6 shrink-0">
                 {i + 1}
               </span>
             ))}
-            {code === '' && <span className="text-xs font-mono text-gray-600 leading-6">1</span>}
           </div>
           <textarea
             data-mascot-anchor="alive-code-editor"
@@ -395,9 +422,14 @@ function CodeMode({
               setCode(e.target.value);
               setResult(null);
             }}
+            onScroll={(e) => {
+              if (gutterRef.current) {
+                gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+              }
+            }}
             placeholder={t('alive.placeholder')}
             spellCheck={false}
-            className="w-full min-h-[300px] p-4 pl-14 bg-transparent text-gray-200 font-mono text-sm leading-6 resize-y outline-none placeholder:text-gray-600"
+            className="w-full min-h-[300px] max-h-[500px] p-4 pl-14 bg-transparent text-gray-200 font-mono text-sm leading-6 resize-y outline-none placeholder:text-gray-600"
           />
         </div>
       </div>
@@ -540,6 +572,17 @@ function NodeMode({
   const [result, setResult] = useState<'correct' | 'incorrect' | null>(null);
   const [attempts, setAttempts] = useState(0);
   const programRef = React.useRef<HTMLDivElement>(null);
+  const prevNodeAlgoIdRef = React.useRef(algorithmId);
+
+  useEffect(() => {
+    if (prevNodeAlgoIdRef.current !== algorithmId) {
+      prevNodeAlgoIdRef.current = algorithmId;
+      setPalette(shuffledPalette);
+      setProgram([]);
+      setResult(null);
+      setAttempts(0);
+    }
+  }, [algorithmId, shuffledPalette]);
 
   // Drag interaction states
   const [draggingNode, setDraggingNode] = useState<AlgorithmNode | null>(null);
@@ -695,6 +738,7 @@ function NodeMode({
     setProgram([]);
     setPalette([...allNodes].sort(() => Math.random() - 0.5));
     setResult(null);
+    setAttempts(0);
     handleReset();
   };
 

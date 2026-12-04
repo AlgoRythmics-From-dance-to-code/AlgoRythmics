@@ -21,9 +21,10 @@ export async function POST(req: Request) {
     const payload = await getPayloadInstance();
 
     // Find the user by email first to reject social accounts with a clear message
+    const normalizedEmail = session.user.email.trim().toLowerCase();
     const result = await payload.find({
       collection: 'users',
-      where: { email: { equals: session.user.email } },
+      where: { email: { equals: normalizedEmail } },
       limit: 1,
       showHiddenFields: true, // Need this to access authProvider field
     });
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
       await payload.login({
         collection: 'users',
         data: {
-          email: session.user.email,
+          email: normalizedEmail,
           password: currentPassword,
         },
       });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash } from 'crypto';
 import { authorizeAuthenticatedUser } from '@/lib/ai/aiAuthHelper';
 import { callOpenRouterStructured, type OpenRouterMessage } from '@/lib/ai/openRouterClient';
 import { getOpenRouterConfig } from '@/lib/ai/aiSettingsHelper';
@@ -86,7 +87,16 @@ const MAX_RATE_LIMIT_ENTRIES = 5000;
 const lastQuestionTimestampMap = new Map<string, number>();
 const phaseQuestionCountMap = new Map<string, { count: number; expiresAt: number }>();
 const dailyUserQuotaMap = new Map<string, { count: number; dayKey: string }>();
+const MAX_TRACKER_ENTRIES = 2000;
 const MAX_QUERY_CHARS = 200;
+
+function setBoundedMap<V>(map: Map<string, V>, key: string, value: V) {
+  if (map.size >= MAX_TRACKER_ENTRIES && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
 
 // Semantic response cache: caches identical (courseSlug, phaseId, locale, trigger, normalizedQuery, selectionHash) for 30 min (0 tokens!)
 const mascotResponseCache = new Map<string, { response: MascotAIResponse; expiresAt: number }>();
@@ -142,6 +152,26 @@ function setRateLimitEntry(key: string, value: { count: number; resetAt: number 
   rateLimitMap.set(key, value);
 }
 
+function extractPlainTextFromLexical(node: unknown, limit = 400): string {
+  if (!node || typeof node !== 'object') return '';
+  const parts: string[] = [];
+  const walk = (n: unknown) => {
+    if (!n || typeof n !== 'object' || parts.join(' ').length >= limit) return;
+    const obj = n as Record<string, unknown>;
+    if (typeof obj.text === 'string' && obj.text.trim()) {
+      parts.push(obj.text.trim());
+    }
+    if (Array.isArray(obj.children)) {
+      for (const child of obj.children) walk(child);
+    }
+    if (obj.root && typeof obj.root === 'object') {
+      walk(obj.root);
+    }
+  };
+  walk(node);
+  return parts.join(' ').slice(0, limit);
+}
+
 export async function POST(req: NextRequest) {
   try {
     // ── 0. Check Global AI Mascot Master Switch first (0 DB queries if cached, 0 tokens) ──
@@ -188,9 +218,12 @@ export async function POST(req: NextRequest) {
       trigger = 'question',
       userQuery,
       chatHistory = [],
-      locale = 'hu',
+      locale: rawLocale = 'hu',
       screenSnapshot = {},
     } = body;
+
+    const locale: 'hu' | 'en' | 'ro' =
+      rawLocale === 'en' || rawLocale === 'ro' || rawLocale === 'hu' ? rawLocale : 'hu';
 
     if (!courseSlug) {
       return NextResponse.json({ error: 'courseSlug is required' }, { status: 400 });
@@ -200,83 +233,47 @@ export async function POST(req: NextRequest) {
       typeof userQuery === 'string' ? userQuery.trim().slice(0, MAX_QUERY_CHARS) : '';
     const isDirectQuestion = trigger === 'question' || Boolean(sanitizedUserQuery);
 
-    // ── 2. Multi-Layer Anti-Abuse Limits for Chat Questions ──
-    if (isDirectQuestion) {
-      // 2a. Cooldown between consecutive chat questions
-      const cooldownMs = (aiConfig.mascotCooldownSeconds ?? 8) * 1000;
-      const lastQuestionAt = lastQuestionTimestampMap.get(userIdKey) || 0;
-      if (cooldownMs > 0 && now - lastQuestionAt < cooldownMs) {
-        const remainingSec = Math.max(1, Math.ceil((cooldownMs - (now - lastQuestionAt)) / 1000));
-        const cooldownMsg =
-          locale === 'en'
-            ? `Please wait ${remainingSec}s before asking your next question.`
-            : locale === 'ro'
-              ? `Te rugăm să aștepți ${remainingSec}s înainte de următoarea întrebare.`
-              : `Kérlek várj még ${remainingSec} másodpercet a következő kérdés előtt!`;
-        return NextResponse.json({
-          success: false,
-          rateLimited: true,
-          cooldownRemainingSec: remainingSec,
-          limitMessage: cooldownMsg,
-        });
+    // Pre-compute response cache key so cached responses don't burn quotas
+    const selectionSnapshot =
+      screenSnapshot?.currentSelection && typeof screenSnapshot.currentSelection === 'object'
+        ? (screenSnapshot.currentSelection as Record<string, unknown>)
+        : {};
+    const compactSelection: Record<string, unknown> = {};
+    for (const k of [
+      'isCorrect',
+      'isCompleted',
+      'tentativeSelection',
+      'tentativeIndex',
+      'selectedLine',
+      'selectedIndex',
+      'currentOrder',
+      'matchesCount',
+      'selectedLeftText',
+      'filledCount',
+      'simulationOutcome',
+      'questionIndex',
+      'mode',
+      'choices',
+      'options',
+      'debugLines',
+      'leftOptions',
+      'rightOptions',
+    ]) {
+      if (selectionSnapshot[k] !== undefined) {
+        compactSelection[k] = selectionSnapshot[k];
       }
-
-      // 2b. Per-Phase Question Cap (prevents infinite chatting on a single step)
-      const maxPerPhase = aiConfig.mascotMaxMessagesPerPhase || 5;
-      const phaseKey = `${userIdKey}:${courseSlug}:${phaseId || 'default'}`;
-      const existingPhaseCount = phaseQuestionCountMap.get(phaseKey);
-      const currentPhaseQuestions =
-        existingPhaseCount && existingPhaseCount.expiresAt > now ? existingPhaseCount.count : 0;
-
-      if (currentPhaseQuestions >= maxPerPhase) {
-        const phaseLimitMsg =
-          locale === 'en'
-            ? `You have reached the ${maxPerPhase}-question limit for this step. Try applying the hints above to solve the task!`
-            : locale === 'ro'
-              ? `Ai atins limita de ${maxPerPhase} întrebări pentru acest pas. Încearcă să aplici indiciile de mai sus!`
-              : `Elérted az ehhez a lépéshez tartozó ${maxPerPhase} kérdéses limitet. Próbáld meg alkalmazni az eddigi tippeket a megoldáshoz!`;
-        return NextResponse.json({
-          success: false,
-          fallback: true,
-          limitReached: 'phase',
-          limitMessage: phaseLimitMsg,
-        });
-      }
-
-      // 2c. Daily Per-User AI Quota (prevents draining OpenRouter credits)
-      const maxPerDay = aiConfig.mascotMaxMessagesPerDay || 30;
-      const todayKey = getTodayKey();
-      const userDaily = dailyUserQuotaMap.get(userIdKey);
-      const currentDailyCount = userDaily && userDaily.dayKey === todayKey ? userDaily.count : 0;
-
-      if (currentDailyCount >= maxPerDay) {
-        const dailyLimitMsg =
-          locale === 'en'
-            ? `You have reached your daily AI chat quota (${maxPerDay} messages/day). Switching to built-in step hints!`
-            : locale === 'ro'
-              ? `Ai atins limita zilnică de chat AI (${maxPerDay} mesaje/zi). Trecem la indiciile locale ale pasului!`
-              : `Elérted a napi AI chat keretedet (${maxPerDay} üzenet/nap). A kabala a beépített lépésenkénti tippekre váltott!`;
-        return NextResponse.json({
-          success: false,
-          fallback: true,
-          limitReached: 'daily',
-          limitMessage: dailyLimitMsg,
-        });
-      }
-
-      // Record question usage
-      lastQuestionTimestampMap.set(userIdKey, now);
-      phaseQuestionCountMap.set(phaseKey, {
-        count: currentPhaseQuestions + 1,
-        expiresAt: now + 2 * 60 * 60 * 1000, // 2h TTL per phase session
-      });
-      dailyUserQuotaMap.set(userIdKey, {
-        count: currentDailyCount + 1,
-        dayKey: todayKey,
-      });
     }
+    const selectionSummaryStr = JSON.stringify(compactSelection).slice(0, 1200);
+    const selectionKey = createHash('sha256')
+      .update(JSON.stringify(compactSelection))
+      .digest('hex')
+      .slice(0, 16);
+    const normalizedQueryKey = sanitizedUserQuery.toLowerCase().replace(/\s+/g, ' ');
+    const responseCacheKey = `${userIdKey}:${courseSlug}:${phaseId || 'default'}:${locale}:${trigger}:${normalizedQueryKey}:${selectionKey}`;
+    const cachedAiEntry = mascotResponseCache.get(responseCacheKey);
+    const hasValidCache = Boolean(cachedAiEntry && cachedAiEntry.expiresAt > now);
 
-    // Load course data (cached for 60s for speed)
+    // ── 2. Load course data & enforce visibility/mascot settings BEFORE checking/recording quotas ──
     const cacheKey = `${courseSlug}:${locale}`;
     let courseDoc: Record<string, unknown> | undefined;
     const cachedCourse = courseDocCache.get(cacheKey);
@@ -321,17 +318,117 @@ export async function POST(req: NextRequest) {
 
     const sourceAlgorithmId = (currentPhase?.sourceAlgorithmId as string) || undefined;
     const mascotConfig = (courseDoc.mascot || {}) as Record<string, unknown>;
+
+    // Server-side enforcement of course-level mascot disable / manual-only settings
+    if (mascotConfig.enabled === false || mascotConfig.mode === 'disabled') {
+      return NextResponse.json(
+        {
+          success: false,
+          disabled: true,
+          fallback: true,
+          error: 'AI Mascot is disabled for this course.',
+        },
+        { status: 403 },
+      );
+    }
+    if (
+      mascotConfig.mode === 'manual-only' &&
+      (trigger === 'welcome' || trigger === 'idle' || trigger === 'auto')
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          fallback: true,
+          error: 'AI Mascot is in manual-only mode for this course.',
+        },
+        { status: 403 },
+      );
+    }
+
     const mascotName =
       (typeof mascotConfig.name === 'object' && mascotConfig.name !== null
         ? (mascotConfig.name as Record<string, string>)[locale]
         : String(mascotConfig.name || 'Bubi')) || 'Bubi';
 
+    // ── 3. Multi-Layer Anti-Abuse Limits for Uncached AI Calls (check only; increment after AI succeeds) ──
+    const phaseKey = `${userIdKey}:${courseSlug}:${phaseId || 'default'}`;
+    const todayKey = getTodayKey();
+    let currentPhaseQuestions = 0;
+    let currentDailyCount = 0;
+
+    if (!hasValidCache) {
+      // 3a. Cooldown between consecutive direct chat questions
+      if (isDirectQuestion) {
+        const cooldownMs = (aiConfig.mascotCooldownSeconds ?? 8) * 1000;
+        const lastQuestionAt = lastQuestionTimestampMap.get(userIdKey) || 0;
+        if (cooldownMs > 0 && now - lastQuestionAt < cooldownMs) {
+          const remainingSec = Math.max(1, Math.ceil((cooldownMs - (now - lastQuestionAt)) / 1000));
+          const cooldownMsg =
+            locale === 'en'
+              ? `Please wait ${remainingSec}s before asking your next question.`
+              : locale === 'ro'
+                ? `Te rugăm să aștepți ${remainingSec}s înainte de următoarea întrebare.`
+                : `Kérlek várj még ${remainingSec} másodpercet a következő kérdés előtt!`;
+          return NextResponse.json({
+            success: false,
+            rateLimited: true,
+            cooldownRemainingSec: remainingSec,
+            limitMessage: cooldownMsg,
+          });
+        }
+
+        // 3b. Per-Phase Question Cap (prevents infinite chatting on a single step)
+        const maxPerPhase = aiConfig.mascotMaxMessagesPerPhase || 5;
+        const existingPhaseCount = phaseQuestionCountMap.get(phaseKey);
+        currentPhaseQuestions =
+          existingPhaseCount && existingPhaseCount.expiresAt > now ? existingPhaseCount.count : 0;
+
+        if (currentPhaseQuestions >= maxPerPhase) {
+          const phaseLimitMsg =
+            locale === 'en'
+              ? `You have reached the ${maxPerPhase}-question limit for this step. Try applying the hints above to solve the task!`
+              : locale === 'ro'
+                ? `Ai atins limita de ${maxPerPhase} întrebări pentru acest pas. Încearcă să aplici indiciile de mai sus!`
+                : `Elérted az ehhez a lépéshez tartozó ${maxPerPhase} kérdéses limitet. Próbáld meg alkalmazni az eddigi tippeket a megoldáshoz!`;
+          return NextResponse.json({
+            success: false,
+            fallback: true,
+            limitReached: 'phase',
+            limitMessage: phaseLimitMsg,
+          });
+        }
+      }
+
+      // 3c. Daily Per-User AI Quota applies to ALL uncached OpenRouter calls regardless of trigger
+      const maxPerDay = aiConfig.mascotMaxMessagesPerDay || 30;
+      const userDaily = dailyUserQuotaMap.get(userIdKey);
+      currentDailyCount = userDaily && userDaily.dayKey === todayKey ? userDaily.count : 0;
+
+      if (currentDailyCount >= maxPerDay) {
+        const dailyLimitMsg =
+          locale === 'en'
+            ? `You have reached your daily AI chat quota (${maxPerDay} messages/day). Switching to built-in step hints!`
+            : locale === 'ro'
+              ? `Ai atins limita zilnică de chat AI (${maxPerDay} mesaje/zi). Trecem la indiciile locale ale pasului!`
+              : `Elérted a napi AI chat keretedet (${maxPerDay} üzenet/nap). A kabala a beépített lépésenkénti tippekre váltott!`;
+        return NextResponse.json({
+          success: false,
+          fallback: true,
+          limitReached: 'daily',
+          limitMessage: dailyLimitMsg,
+        });
+      }
+    }
+
     // Build user dossier (cached for 40s in mascotContextBuilder)
     const dossier = await buildUserLearningDossier(user.id, courseSlug, phaseId, sourceAlgorithmId);
 
-    // ── 3. Dynamic Context Pruning (Exercise data only when asked or on mistake) ──
+    // ── 4. Dynamic Context Pruning (Include exercise data on summon, question, mistake, or query) ──
     const isExerciseContextNeeded =
-      trigger === 'question' || trigger === 'mistake' || Boolean(sanitizedUserQuery);
+      trigger === 'question' ||
+      trigger === 'mistake' ||
+      trigger === 'summon' ||
+      Boolean(sanitizedUserQuery);
 
     const rawAnchors = Array.isArray(screenSnapshot.availableAnchors)
       ? (screenSnapshot.availableAnchors as string[])
@@ -352,13 +449,62 @@ export async function POST(req: NextRequest) {
       if (currentPhase?.hintCopy) {
         contextLines.push(`Hint: "${currentPhase.hintCopy}"`);
       }
+      if (currentPhase?.infoContent) {
+        const infoExcerpt = extractPlainTextFromLexical(currentPhase.infoContent, 400);
+        if (infoExcerpt) {
+          contextLines.push(`Theory Excerpt: "${infoExcerpt}"`);
+        }
+      }
       if (currentPhase?.quiz) {
-        const q0 = (currentPhase.quiz as Array<Record<string, unknown>>)[0];
-        if (q0) {
+        const quizArr = currentPhase.quiz as Array<Record<string, unknown>>;
+        const rawQIdx = Number(compactSelection.questionIndex);
+        const qIdx =
+          Number.isFinite(rawQIdx) && quizArr.length > 0
+            ? Math.min(quizArr.length - 1, Math.max(0, Math.trunc(rawQIdx)))
+            : 0;
+        const activeQ = quizArr[qIdx];
+        if (activeQ) {
+          const optsRaw = Array.isArray(activeQ.options) ? activeQ.options : [];
+          const formattedOpts = optsRaw
+            .map((o, idx) => {
+              const txt =
+                typeof o === 'string'
+                  ? o
+                  : o && typeof o === 'object' && 'option' in o
+                    ? String((o as { option?: unknown }).option ?? '')
+                    : '';
+              return `${idx}: "${txt}"`;
+            })
+            .filter((s) => !s.endsWith('""'));
           contextLines.push(
-            `Quiz Question: "${q0.question || ''}" (Correct Index: ${q0.correctIndex})`,
+            `Quiz Question (${qIdx + 1}/${quizArr.length}): "${activeQ.question || ''}" | Options: [${formattedOpts.join(', ')}] | Correct Index: ${activeQ.correctIndex}`,
           );
         }
+      }
+      if (currentPhase?.debugCode || currentPhase?.expectedCode) {
+        const numberedDebug = String(currentPhase.debugCode || '')
+          .split('\n')
+          .map((line, i) => `${i + 1}: ${line}`)
+          .join('\n')
+          .slice(0, 800);
+        const expectedDebug = String(currentPhase.expectedCode || '').slice(0, 800);
+        contextLines.push(
+          `Debug Code (1-indexed lines):\n${numberedDebug}${expectedDebug ? `\nExpected Code:\n${expectedDebug}` : ''}`,
+        );
+      }
+      if (Array.isArray(currentPhase?.matching) && currentPhase.matching.length > 0) {
+        const pairs = (currentPhase.matching as Array<Record<string, unknown>>)
+          .slice(0, 10)
+          .map((m) => `"${m.left ?? ''}" -> "${m.right ?? ''}"`)
+          .join(', ');
+        contextLines.push(`Matching Target Pairs: [${pairs}]`);
+      }
+      if (Array.isArray(currentPhase?.ordering) && currentPhase.ordering.length > 0) {
+        const orderItems = (currentPhase.ordering as Array<Record<string, unknown>>)
+          .slice(0, 12)
+          .map((o, i) => `${i + 1}. "${o.text ?? ''}"`)
+          .join(' | ');
+        contextLines.push(`Target Ordering Sequence: ${orderItems}`);
       }
       if (currentPhase?.gapFillContent) {
         contextLines.push(
@@ -368,10 +514,8 @@ export async function POST(req: NextRequest) {
       if (availableAnchors.length > 0) {
         contextLines.push(`Available Anchors: ${JSON.stringify(availableAnchors)}`);
       }
-      if (screenSnapshot.currentSelection) {
-        contextLines.push(
-          `Draft: ${JSON.stringify(screenSnapshot.currentSelection).slice(0, 100)}`,
-        );
+      if (Object.keys(compactSelection).length > 0) {
+        contextLines.push(`Draft: ${selectionSummaryStr}`);
       }
     }
 
@@ -404,15 +548,8 @@ export async function POST(req: NextRequest) {
     });
 
     // Call OpenRouter (or serve from 0-token response cache if identical query/trigger on same step)
-    const selectionKey = screenSnapshot.currentSelection
-      ? JSON.stringify(screenSnapshot.currentSelection).slice(0, 60)
-      : '';
-    const normalizedQueryKey = sanitizedUserQuery.toLowerCase().replace(/\s+/g, ' ');
-    const responseCacheKey = `${courseSlug}:${phaseId || 'default'}:${locale}:${trigger}:${normalizedQueryKey}:${selectionKey}`;
-    const cachedAiEntry = mascotResponseCache.get(responseCacheKey);
-
     let aiResponse: MascotAIResponse;
-    if (cachedAiEntry && cachedAiEntry.expiresAt > now) {
+    if (hasValidCache && cachedAiEntry) {
       aiResponse = cachedAiEntry.response;
     } else {
       const result = await callOpenRouterStructured<MascotAIResponse>({
@@ -426,6 +563,19 @@ export async function POST(req: NextRequest) {
       });
       aiResponse = result.data;
       setMascotResponseCache(responseCacheKey, aiResponse);
+
+      // Record usage ONLY after a successful OpenRouter call
+      if (isDirectQuestion) {
+        setBoundedMap(lastQuestionTimestampMap, userIdKey, now);
+        setBoundedMap(phaseQuestionCountMap, phaseKey, {
+          count: currentPhaseQuestions + 1,
+          expiresAt: now + 2 * 60 * 60 * 1000, // 2h TTL per phase session
+        });
+      }
+      setBoundedMap(dailyUserQuotaMap, userIdKey, {
+        count: currentDailyCount + 1,
+        dayKey: todayKey,
+      });
     }
 
     // Sanitize annotations to only valid client screen anchors
@@ -433,8 +583,9 @@ export async function POST(req: NextRequest) {
       (a) => a.targetAnchor && rawAnchors.includes(a.targetAnchor),
     );
 
-    const phaseKey = `${userIdKey}:${courseSlug}:${phaseId || 'default'}`;
-    const usedInPhase = phaseQuestionCountMap.get(phaseKey)?.count || 0;
+    const activePhaseUsage = phaseQuestionCountMap.get(phaseKey);
+    const usedInPhase =
+      activePhaseUsage && activePhaseUsage.expiresAt > now ? activePhaseUsage.count : 0;
 
     return NextResponse.json({
       success: true,

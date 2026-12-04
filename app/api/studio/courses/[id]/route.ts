@@ -1,14 +1,33 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { auth } from '../../../../../auth';
 import { getPayloadInstance } from '../../../../../lib/payload';
 import { ROLES } from '../../../../../lib/constants';
+import { authorizeTeacherOrAdmin } from '../../../../../lib/ai/aiAuthHelper';
 
 import {
   toLocalized,
   sanitizePhase,
   sanitizeMascot,
+  extractLocaleCourseData,
 } from '../../../../../lib/courses/studioHelper';
+
+async function findCourseOrNull(
+  payload: Awaited<ReturnType<typeof getPayloadInstance>>,
+  id: string,
+  depth: number,
+  locale?: 'all' | 'hu' | 'en' | 'ro',
+) {
+  try {
+    return await payload.findByID({
+      collection: 'courses',
+      id,
+      depth,
+      ...(locale ? { locale: locale as 'hu' } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
 
 function extractInstructorId(item: unknown): string {
   if (!item || typeof item !== 'object') return '';
@@ -26,23 +45,17 @@ function isCoursePrivate(item: unknown): boolean {
   return (item as Record<string, unknown>).visibility === 'private';
 }
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const user = await authorizeTeacherOrAdmin();
 
-    if (!user || (user.role !== ROLES.ADMIN && user.role !== ROLES.EDITOR)) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const payload = await getPayloadInstance();
-    const course = await payload.findByID({
-      collection: 'courses',
-      id,
-      depth: 1,
-      locale: 'all' as 'hu',
-    });
+    const course = await findCourseOrNull(payload, id, 1, 'all');
 
     if (!course) {
       return NextResponse.json({ error: 'Kurzus nem található' }, { status: 404 });
@@ -70,20 +83,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const user = await authorizeTeacherOrAdmin();
 
-    if (!user || (user.role !== ROLES.ADMIN && user.role !== ROLES.EDITOR)) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const payload = await getPayloadInstance();
-    const existing = await payload.findByID({
-      collection: 'courses',
-      id,
-      depth: 0,
-      locale: 'all' as 'hu',
-    });
+    const existing = await findCourseOrNull(payload, id, 0, 'all');
 
     if (!existing) {
       return NextResponse.json({ error: 'Kurzus nem található' }, { status: 404 });
@@ -102,8 +109,53 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const body = await req.json();
     const updateData: Record<string, unknown> = {};
 
-    if (body.title !== undefined) updateData.title = toLocalized(body.title, 'Kurzus');
-    if (body.summary !== undefined) updateData.summary = toLocalized(body.summary, '');
+    if (body.title !== undefined) {
+      const nextTitles = toLocalized(body.title, 'Kurzus');
+      const otherCourses = await payload.find({
+        collection: 'courses',
+        where: { id: { not_equals: existing.id } },
+        limit: 500,
+        depth: 0,
+        locale: 'all' as 'hu',
+      });
+      const titleCollides = otherCourses.docs.some((doc) => {
+        const docTitle = toLocalized((doc as unknown as { title?: unknown }).title, '');
+        return (
+          (nextTitles.hu && docTitle.hu.toLowerCase() === nextTitles.hu.toLowerCase()) ||
+          (nextTitles.en && docTitle.en.toLowerCase() === nextTitles.en.toLowerCase()) ||
+          (nextTitles.ro && docTitle.ro.toLowerCase() === nextTitles.ro.toLowerCase())
+        );
+      });
+      if (titleCollides) {
+        return NextResponse.json({ error: 'Már létezik kurzus ezzel a címmel!' }, { status: 409 });
+      }
+      updateData.title = nextTitles;
+    }
+    let nextSlug = existing.slug;
+    if (typeof body.slug === 'string' && body.slug.trim()) {
+      const requestedSlug = body.slug.trim();
+      if (requestedSlug !== existing.slug) {
+        const collision = await payload.find({
+          collection: 'courses',
+          where: {
+            and: [{ slug: { equals: requestedSlug } }, { id: { not_equals: existing.id } }],
+          },
+          limit: 1,
+          depth: 0,
+        });
+        if (collision.docs.length > 0) {
+          return NextResponse.json(
+            { error: 'Ez az URL azonosító (slug) már foglalt!' },
+            { status: 409 },
+          );
+        }
+        updateData.slug = requestedSlug;
+        nextSlug = requestedSlug;
+      }
+    }
+    if (body.summary !== undefined) {
+      updateData.summary = toLocalized(body.summary, 'Kurzus összefoglaló leírás');
+    }
     if (body.heroTagline !== undefined) updateData.heroTagline = toLocalized(body.heroTagline, '');
     if (body.difficulty !== undefined) updateData.difficulty = body.difficulty;
     if (body.estimatedMinutes !== undefined) {
@@ -111,9 +163,19 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     }
     if (body.visibility !== undefined) updateData.visibility = body.visibility;
     if (body.phases !== undefined) {
+      const usedPhaseIds = new Set<string>();
       updateData.phases = (Array.isArray(body.phases) ? body.phases : []).map(
-        (p: unknown, idx: number) =>
-          sanitizePhase(p as Record<string, unknown>, idx, existing.slug),
+        (p: unknown, idx: number) => {
+          const sanitized = sanitizePhase(p as Record<string, unknown>, idx, nextSlug);
+          let pid = String(sanitized.phaseId || `phase-${idx + 1}`).trim();
+          if (!pid) pid = `phase-${idx + 1}`;
+          while (usedPhaseIds.has(pid)) {
+            pid = `${pid}-${idx + 1}`;
+          }
+          usedPhaseIds.add(pid);
+          sanitized.phaseId = pid;
+          return sanitized;
+        },
       );
     }
     if (body.mascot !== undefined) updateData.mascot = sanitizeMascot(body.mascot);
@@ -127,17 +189,35 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     console.log(`[Studio Courses Update] Updating course ${id}...`);
 
-    const updated = await payload.update({
+    const huUpdated = await payload.update({
       collection: 'courses',
       id,
-      data: updateData as never,
-      locale: 'all' as 'hu',
+      data: extractLocaleCourseData(updateData, 'hu', undefined, true) as never,
+      locale: 'hu',
     });
+
+    const refDoc = huUpdated as unknown as Record<string, unknown>;
+    for (const loc of ['en', 'ro'] as const) {
+      const locData = extractLocaleCourseData(updateData, loc, refDoc, false);
+      if (Object.keys(locData).length > 0) {
+        await payload.update({
+          collection: 'courses',
+          id,
+          data: locData as never,
+          locale: loc,
+        });
+      }
+    }
+
+    const updated = await findCourseOrNull(payload, id, 0, 'all');
 
     try {
       revalidatePath('/courses');
       if (existing?.slug) {
         revalidatePath(`/courses/${existing.slug}`);
+      }
+      if (nextSlug && nextSlug !== existing?.slug) {
+        revalidatePath(`/courses/${nextSlug}`);
       }
     } catch (e) {
       console.warn('[Studio Courses] Cache revalidation warning:', e);
@@ -151,22 +231,17 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const user = await authorizeTeacherOrAdmin();
 
-    if (!user || (user.role !== ROLES.ADMIN && user.role !== ROLES.EDITOR)) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const payload = await getPayloadInstance();
-    const existing = await payload.findByID({
-      collection: 'courses',
-      id,
-      depth: 0,
-    });
+    const existing = await findCourseOrNull(payload, id, 0);
 
     if (!existing) {
       return NextResponse.json({ error: 'Kurzus nem található' }, { status: 404 });

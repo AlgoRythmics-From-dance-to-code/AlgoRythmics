@@ -26,20 +26,25 @@ export async function GET(
     }
 
     const token = request.nextUrl.searchParams.get('token');
+    const rawLocale = request.nextUrl.searchParams.get('locale');
+    const locale: 'hu' | 'en' | 'ro' = rawLocale === 'en' || rawLocale === 'ro' ? rawLocale : 'hu';
     const hasValidToken = verifyCertificateToken(userId, courseSlug, token);
     let isOwnerOrAdmin = false;
+    let nextAuthNonOwnerUserId: number | null = null;
 
     if (!hasValidToken) {
       try {
         const session = await auth();
         const sessionUser = session?.user as { id?: string | number; role?: string } | undefined;
-        if (
-          sessionUser &&
-          (String(sessionUser.id) === String(userId) ||
-            sessionUser.role === ROLES.ADMIN ||
-            sessionUser.role === ROLES.EDITOR)
-        ) {
-          isOwnerOrAdmin = true;
+        if (sessionUser) {
+          if (String(sessionUser.id) === String(userId)) {
+            isOwnerOrAdmin = true;
+          } else if (sessionUser.role === ROLES.ADMIN || sessionUser.role === ROLES.EDITOR) {
+            const parsedSessionId = Number(sessionUser.id);
+            if (Number.isFinite(parsedSessionId)) {
+              nextAuthNonOwnerUserId = parsedSessionId;
+            }
+          }
         }
       } catch {
         // Continue to Payload CMS auth check
@@ -51,11 +56,30 @@ export async function GET(
       request.cookies.get('payload-token')?.value,
     );
 
-    if (!hasValidToken && !isOwnerOrAdmin && !hasPayloadCookie) {
+    if (!hasValidToken && !isOwnerOrAdmin && !nextAuthNonOwnerUserId && !hasPayloadCookie) {
       return NextResponse.json({ error: 'A keresett tanúsítvány nem található' }, { status: 404 });
     }
 
     const payload = await getPayloadInstance();
+
+    if (!hasValidToken && !isOwnerOrAdmin && nextAuthNonOwnerUserId !== null) {
+      try {
+        const dbRequester = await payload.findByID({
+          collection: 'users',
+          id: nextAuthNonOwnerUserId,
+          depth: 0,
+          overrideAccess: true,
+        });
+        if (
+          dbRequester &&
+          (dbRequester.role === ROLES.ADMIN || dbRequester.role === ROLES.EDITOR)
+        ) {
+          isOwnerOrAdmin = true;
+        }
+      } catch {
+        // Re-verification failed
+      }
+    }
 
     if (!hasValidToken && !isOwnerOrAdmin && hasPayloadCookie) {
       try {
@@ -120,6 +144,7 @@ export async function GET(
         where: { slug: { equals: courseSlug } },
         depth: 0,
         limit: 1,
+        locale,
         overrideAccess: true,
       });
 

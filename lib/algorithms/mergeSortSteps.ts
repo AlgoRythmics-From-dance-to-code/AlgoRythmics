@@ -38,7 +38,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
 
     result.push({
       array: [...arr],
-      activeIndices: [start, end],
+      activeIndices: [],
       swapping: false,
       sortedIndices: [...sorted],
       description: `Merging subarrays: [${start}-${mid}] and [${mid + 1}-${end}]`,
@@ -107,6 +107,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
       }
 
       if (foundIdx !== -1 && foundIdx !== k) {
+        const fromLeft = leftArr[i].val <= rightArr[j].val;
         const temp = arr[k];
         arr[k] = arr[foundIdx];
         arr[foundIdx] = temp;
@@ -121,7 +122,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
           comparisons,
           swapCount,
           pass: 0,
-          highlightLine: 9,
+          highlightLine: fromLeft ? 9 : 10,
           variables: {
             k,
             placedVal: arr[k].val,
@@ -130,6 +131,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
           },
         });
       } else if (foundIdx === k) {
+        const fromLeft = leftArr[i].val <= rightArr[j].val;
         result.push({
           array: [...arr],
           activeIndices: [k],
@@ -139,7 +141,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
           comparisons,
           swapCount,
           pass: 0,
-          highlightLine: 9,
+          highlightLine: fromLeft ? 9 : 10,
           variables: {
             k,
             placedVal: arr[k].val,

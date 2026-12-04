@@ -129,7 +129,8 @@ export const selectionSortPatterns: CodePattern[] = [
   {
     id: 'swap',
     label: 'Swap operation',
-    pattern: /(?:swap|\[\s*[^\]\n]+\s*\]\s*=\s*\[\s*[^\]\n]+\s*\]|(?:let|var|const)?\s*temp\s*=)/i,
+    pattern:
+      /(?:swap|(?:\[\s*[a-zA-Z_]\w*\[[^\]]+\]\s*,\s*[a-zA-Z_]\w*\[[^\]]+\]\s*\]\s*=\s*\[)|(?:\[\s*[^[\]\n]+,\s*[^[\]\n]+\]\s*=\s*\[)|(?:(?:let|var|const)?\s*[a-zA-Z_]\w*\s*=\s*[a-zA-Z_]\w*\[[^\]]+\]))/i,
     weight: 20,
   },
 ];
@@ -139,8 +140,8 @@ export const selectionSortPatterns: CodePattern[] = [
 export const mergeSortPatterns: CodePattern[] = [
   {
     id: 'base-case',
-    label: 'Base case (length <= 1)',
-    pattern: /if\s*\([^)]*length\s*<=\s*1[^)]*\)/i,
+    label: 'Base case',
+    pattern: /if\s*\([^)]*(?:length\s*<=\s*1|left\s*<\s*right|left\s*>=\s*right)[^)]*\)/i,
     weight: 25,
   },
   {
@@ -158,7 +159,7 @@ export const mergeSortPatterns: CodePattern[] = [
   {
     id: 'splitting',
     label: 'Splitting array',
-    pattern: /slice\s*\(/i,
+    pattern: /slice\s*\(|mid\s*=|Math\.floor/i,
     weight: 25,
   },
 ];
@@ -169,7 +170,7 @@ export const quickSortPatterns: CodePattern[] = [
   {
     id: 'base-case',
     label: 'Base case',
-    pattern: /if\s*\([^)]*length\s*<=\s*1[^)]*\)/i,
+    pattern: /if\s*\([^)]*(?:length\s*<=\s*1|low\s*<\s*high|low\s*>=\s*high)[^)]*\)/i,
     weight: 25,
   },
   {
@@ -181,7 +182,7 @@ export const quickSortPatterns: CodePattern[] = [
   {
     id: 'filtering',
     label: 'Array partitioning/filtering',
-    pattern: /filter|for\s*\([^)\n]*\bof\b[^)\n]*\)/i,
+    pattern: /filter|for\s*\([^)]*\)/i,
     weight: 25,
   },
   {
@@ -259,7 +260,53 @@ const EXECUTABLE_ALGORITHMS = new Set([
   'heap-sort',
 ]);
 
+function stripCommentsFromCode(source: string): string {
+  let out = '';
+  let i = 0;
+  let quote: string | null = null;
+
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < source.length) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      const nl = source.indexOf('\n', i + 2);
+      if (nl === -1) break;
+      out += '\n';
+      i = nl + 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 function evaluateStaticAnalysis(code: string, patterns: CodePattern[]) {
+  const cleanCode = stripCommentsFromCode(code);
   const totalWeight = patterns.reduce((sum, p) => sum + p.weight, 0);
   let earnedWeight = 0;
   const matched: string[] = [];
@@ -267,7 +314,7 @@ function evaluateStaticAnalysis(code: string, patterns: CodePattern[]) {
   const details: { id: string; label: string; found: boolean }[] = [];
 
   for (const pattern of patterns) {
-    const found = pattern.pattern.test(code);
+    const found = pattern.pattern.test(cleanCode);
     details.push({ id: pattern.id, label: pattern.label, found });
 
     if (found) {
@@ -642,13 +689,30 @@ function validateExecutionResult(
   return { passed: true };
 }
 
+const SYNC_BLOCKED_GLOBALS = [
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'importScripts',
+  'indexedDB',
+  'navigator',
+  'postMessage',
+  'close',
+  'self',
+  'globalThis',
+  'Worker',
+  'window',
+  'document',
+];
+
 function runSortAndCheck(
   userCode: string,
   algorithmId: string,
 ): { passed: boolean; error?: string } {
   try {
     const prep = prepareExecution(userCode, algorithmId);
-    const sortFn = new Function('arr', prep.runnable);
+    const sortFn = new Function('arr', ...SYNC_BLOCKED_GLOBALS, prep.runnable);
 
     let result: unknown;
     try {
@@ -657,7 +721,7 @@ function runSortAndCheck(
       if (err instanceof Error && err.message.includes('Kérlek hozz létre')) {
         // Fallback: If they didn't name it correctly, evaluate as a flat script modifying 'arr'
         const alternateRunnable = prep.alternateRunnable;
-        const altFn = new Function('arr', alternateRunnable);
+        const altFn = new Function('arr', ...SYNC_BLOCKED_GLOBALS, alternateRunnable);
         result = altFn([...prep.initialInput]);
       } else {
         throw err;
@@ -682,7 +746,7 @@ function runSortAndCheck(
 const WORKER_SCRIPT = `
 self.onmessage = function(event) {
   var data = event.data;
-  var blocked = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts', 'indexedDB', 'navigator', 'postMessage', 'close', 'self', 'globalThis', 'Worker'];
+  var blocked = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts', 'indexedDB', 'navigator', 'postMessage', 'close', 'self', 'globalThis', 'Worker', 'window', 'document'];
   var result;
   try {
     var fn = new Function('arr', ...blocked, data.runnable);
@@ -835,14 +899,14 @@ export const heapSortPatterns: CodePattern[] = [
   {
     id: 'build-heap',
     label: 'Building max heap',
-    pattern: /buildMaxHeap|for\s*\(.*length\s*\/\s*2.*/i,
+    pattern: /buildMaxHeap|for\s*\([^)]*(?:\.length|n)\s*\/\s*2[^)]*\)/i,
     weight: 30,
   },
   {
     id: 'extraction-loop',
     label: 'Extraction loop',
     pattern:
-      /for\s*\(\s*(?:let|var|const)?\s*[a-zA-Z_]\w*\s*=\s*[a-zA-Z_]\w*\.length\s*-\s*1\s*;[^;]+;[^)]+\)/i,
+      /for\s*\(\s*(?:let|var|const)?\s*[a-zA-Z_]\w*\s*=\s*(?:[a-zA-Z_]\w*\.length|n)\s*-\s*1\s*;[^;]+;[^)]+\)/i,
     weight: 30,
   },
   {

@@ -208,12 +208,16 @@ export default function ContactPage() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit}>
+                <form onSubmit={handleSubmit} noValidate>
                   <div className="mb-5">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-name"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.name_label')}
                     </label>
                     <input
+                      id="contact-name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
@@ -224,10 +228,14 @@ export default function ContactPage() {
                   </div>
 
                   <div className="mb-5">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-email"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.email_label')}
                     </label>
                     <input
+                      id="contact-email"
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -238,10 +246,14 @@ export default function ContactPage() {
                   </div>
 
                   <div className="mb-5">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-subject"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.subject_label')}
                     </label>
                     <input
+                      id="contact-subject"
                       type="text"
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
@@ -254,10 +266,14 @@ export default function ContactPage() {
                   </div>
 
                   <div className="mb-6">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-message"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.message_label')}
                     </label>
                     <textarea
+                      id="contact-message"
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       className={`w-full font-montserrat bg-white dark:bg-[#2a2a2a] dark:text-white h-36 border-2 ${errors.message ? 'border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} rounded-lg p-4 text-base outline-none resize-none focus:border-[#36D6BA] transition-colors`}

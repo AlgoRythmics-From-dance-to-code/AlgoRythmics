@@ -74,9 +74,10 @@ export async function getOpenRouterConfig(): Promise<OpenRouterConfig> {
       1,
       Math.min(50, Number(settings?.mascotMaxMessagesPerPhase) || 5),
     );
+    const parsedCooldown = Number(settings?.mascotCooldownSeconds);
     const mascotCooldownSeconds = Math.max(
       0,
-      Math.min(120, Number(settings?.mascotCooldownSeconds ?? 8)),
+      Math.min(120, Number.isFinite(parsedCooldown) ? parsedCooldown : 8),
     );
 
     cachedConfig = {

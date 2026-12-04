@@ -9,7 +9,8 @@ export const BugReports: CollectionConfig = {
     group: 'Support',
   },
   upload: {
-    staticDir: 'public/uploads',
+    staticDir: 'uploads/bug-reports',
+    filesRequiredOnCreate: false,
     mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
     resizeOptions: {
       width: 854,

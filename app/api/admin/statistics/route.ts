@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
-import { headers as getHeaders } from 'next/headers';
 import type { Where } from 'payload';
-import { auth } from '../../../../auth';
 import { getPayloadInstance } from '../../../../lib/payload';
 import { ROLES } from '../../../../lib/constants';
+import { authorizeTeacherOrAdmin } from '../../../../lib/ai/aiAuthHelper';
+import {
+  ADMIN_STATS_API_COPY,
+  parseAdminStatsLocale,
+  pickLocalizedText,
+} from '../../../../lib/analytics/adminStatsI18n';
 
 interface RawEvent {
   id: string | number;
@@ -79,43 +83,14 @@ interface RawCourseDoc {
 }
 
 export async function GET(req: Request) {
-  let isAuthorized = false;
-
-  let currentUserRole = '';
-  let currentUserId = '';
-
-  // 1. Check NextAuth session
-  try {
-    const session = await auth();
-    const user = session?.user as { id?: string; role?: string } | undefined;
-    if (user && (user.role === ROLES.ADMIN || user.role === ROLES.EDITOR)) {
-      isAuthorized = true;
-      currentUserRole = user.role;
-      currentUserId = user.id ? String(user.id) : '';
-    }
-  } catch {
-    // Continue to check Payload CMS token
-  }
-
-  // 2. Check Payload CMS cookie session if not yet authorized
-  const payload = await getPayloadInstance();
-  if (!isAuthorized) {
-    try {
-      const headers = await getHeaders();
-      const { user: payloadUser } = await payload.auth({ headers });
-      if (payloadUser && (payloadUser.role === ROLES.ADMIN || payloadUser.role === ROLES.EDITOR)) {
-        isAuthorized = true;
-        currentUserRole = payloadUser.role;
-        currentUserId = String(payloadUser.id);
-      }
-    } catch {
-      // Payload auth check failed
-    }
-  }
-
-  if (!isAuthorized) {
+  const authorizedUser = await authorizeTeacherOrAdmin();
+  if (!authorizedUser) {
     return NextResponse.json({ error: 'Unauthorized: Admin access required' }, { status: 401 });
   }
+
+  const currentUserRole = authorizedUser.role;
+  const currentUserId = String(authorizedUser.id);
+  const payload = await getPayloadInstance();
 
   const { searchParams } = new URL(req.url);
   const algorithmFilter = searchParams.get('algorithmId') || 'all';
@@ -124,6 +99,8 @@ export async function GET(req: Request) {
   const phaseTypeFilter = searchParams.get('phaseType') || 'all';
   const timeRangeFilter = searchParams.get('timeRange') || '30d';
   const requestedInstructor = searchParams.get('instructorId');
+  const reqLocale = parseAdminStatsLocale(searchParams.get('locale'));
+  const copy = ADMIN_STATS_API_COPY[reqLocale];
   const _scopeMode = searchParams.get('scope') || 'auto'; // 'my' | 'global' | 'auto'
 
   let activeInstructorFilter: string | null = null;
@@ -230,6 +207,8 @@ export async function GET(req: Request) {
         collection: 'courses',
         limit: 100,
         depth: 1,
+        locale: reqLocale,
+        fallbackLocale: 'hu',
       });
       coursesDocs = (res?.docs || []) as unknown as Array<RawCourseDoc & { instructor?: unknown }>;
     } catch (err) {
@@ -309,12 +288,12 @@ export async function GET(req: Request) {
     }
 
     const instructorsList = [
-      { id: 'all', name: 'Teljes platform (Minden oktató & diák)' },
+      { id: 'all', name: copy.allInstructors },
       ...rawInstructors.map((ins) => ({
         id: String(ins.id),
         name: (ins as { firstName?: string; lastName?: string; email?: string }).firstName
           ? `${(ins as { firstName?: string; lastName?: string }).firstName} ${(ins as { lastName?: string }).lastName || ''}`.trim()
-          : (ins as { email?: string }).email || 'Tanár',
+          : (ins as { email?: string }).email || copy.teacherFallback,
         role: (ins as { role?: string }).role,
       })),
     ];
@@ -451,14 +430,13 @@ export async function GET(req: Request) {
         } else {
           if (algo && algorithmStatsMap[algo]) {
             algorithmStatsMap[algo].decisionsWrong++;
-            algorithmStatsMap[algo].totalMistakes++;
           }
           if (algo) {
             const key = `${algo}-step-${step}`;
             if (!stepBottlenecks[key]) {
               stepBottlenecks[key] = {
                 algorithmId: algo,
-                stepOrBlank: `Lépés #${step}`,
+                stepOrBlank: copy.stepLabel(String(step)),
                 mistakeCount: 0,
                 tab: 'control',
                 avgHesitationMs: 0,
@@ -480,7 +458,7 @@ export async function GET(req: Request) {
           if (!stepBottlenecks[key]) {
             stepBottlenecks[key] = {
               algorithmId: algo,
-              stepOrBlank: `Kód kiegészítés (${blankId})`,
+              stepOrBlank: copy.blankLabel(String(blankId)),
               mistakeCount: 0,
               tab: 'create',
               avgHesitationMs: 0,
@@ -707,8 +685,8 @@ export async function GET(req: Request) {
       .map(([key, b]) => ({
         id: key,
         algorithmId: b.algorithmId,
-        title: `${b.stepOrBlank} elakadás`,
-        description: `Rögzített tanulói hibák (${b.mistakeCount} db) a(z) "${b.stepOrBlank}" lépésnél (${b.tab} fázis).`,
+        title: copy.misconceptionTitle(b.stepOrBlank),
+        description: copy.misconceptionDesc(b.stepOrBlank, b.mistakeCount, b.tab),
         affectedPercentage:
           totalBottleneckMistakes > 0
             ? Math.min(
@@ -720,16 +698,13 @@ export async function GET(req: Request) {
             : 0,
         sampleExpected: '',
         sampleActual: '',
-        recommendation:
-          b.tab === 'create'
-            ? 'Érdemes közösen áttekinteni a ciklus- és feltétel-kiegészítés szintaxisát.'
-            : 'Javasolt a vizuális animáció és a lépésenkénti irányítás közös elemzése.',
+        recommendation: copy.misconceptionRec(b.tab),
       }));
 
     // 3. Process Mining & Learning Trajectories
     const userSessionPath: Record<string, string[]> = {};
     for (const evt of scopedEventsDocs) {
-      if (evt.tab) {
+      if (evt.tab && evt.user !== null && evt.user !== undefined) {
         const uId = String(typeof evt.user === 'object' ? evt.user.id : evt.user);
         if (!userSessionPath[uId]) userSessionPath[uId] = [];
         if (
@@ -781,13 +756,17 @@ export async function GET(req: Request) {
     const rawPathTotal = linearUsers.size + codeFirstUsers.size + visualExplorerUsers.size;
     const strategyCandidates = [
       {
-        label: 'Lineáris / Módszeres',
+        label: copy.strategyLinearLabel,
         count: linearUsers.size,
         rate: linearMetrics.completionRate,
       },
-      { label: 'Kód-központú', count: codeFirstUsers.size, rate: codeFirstMetrics.completionRate },
       {
-        label: 'Vizuális felfedező',
+        label: copy.strategyCodeLabel,
+        count: codeFirstUsers.size,
+        rate: codeFirstMetrics.completionRate,
+      },
+      {
+        label: copy.strategyVisualLabel,
         count: visualExplorerUsers.size,
         rate: visualMetrics.completionRate,
       },
@@ -799,26 +778,25 @@ export async function GET(req: Request) {
         sharePercent: rawPathTotal > 0 ? Math.round((linearUsers.size / rawPathTotal) * 100) : 0,
         avgCompletionMinutes: linearMetrics.avgCompletionMinutes,
         completionRate: linearMetrics.completionRate,
-        description:
-          'Módszeres haladás: Videó → Animáció → Irányítás → Kódkiegészítés → Önálló kód',
+        description: copy.strategyLinearDesc,
       },
       codeFirstExpedited: {
         sharePercent: rawPathTotal > 0 ? Math.round((codeFirstUsers.size / rawPathTotal) * 100) : 0,
         avgCompletionMinutes: codeFirstMetrics.avgCompletionMinutes,
         completionRate: codeFirstMetrics.completionRate,
-        description: 'Kód-központú: Azonnali ugrás a kódra, csak elakadás esetén néznek vissza',
+        description: copy.strategyCodeDesc,
       },
       visualExploratory: {
         sharePercent:
           rawPathTotal > 0 ? Math.round((visualExplorerUsers.size / rawPathTotal) * 100) : 0,
         avgCompletionMinutes: visualMetrics.avgCompletionMinutes,
         completionRate: visualMetrics.completionRate,
-        description: 'Vizuális felfedező: Többszöri animáció és szimuláció lejátszás',
+        description: copy.strategyVisualDesc,
       },
       recommendedStrategy:
         strategyCandidates.length > 0
-          ? `${strategyCandidates[0].label} (${strategyCandidates[0].rate}%-os teljesítési arány)`
-          : 'Nincs még elegendő adat',
+          ? copy.recommendedStrategy(strategyCandidates[0].label, strategyCandidates[0].rate)
+          : copy.insufficientData,
     };
 
     // 4. Static Code vs Visual Blocks (Frustration Threshold)
@@ -922,7 +900,10 @@ export async function GET(req: Request) {
     for (const evt of scopedEventsDocs) {
       if (evt.eventData?.confidence) {
         const isHigh = evt.eventData.confidence === 'high';
-        const isCorrect = evt.eventData.allCorrect === true || evt.eventData.correct === true;
+        const isCorrect =
+          evt.eventData.allCorrect === true ||
+          evt.eventData.correct === true ||
+          evt.eventData.isCorrect === true;
         if (isHigh && isCorrect) highConfCorrect++;
         else if (isHigh && !isCorrect) highConfIncorrect++;
         else if (!isHigh && isCorrect) lowConfCorrect++;
@@ -999,9 +980,18 @@ export async function GET(req: Request) {
           ? Number((actualAvgMinutes / estimatedMinutes).toFixed(2))
           : 0;
 
+      const phases = course.phases && course.phases.length > 0 ? course.phases : [];
+      const courseMaxPoints = phases.reduce(
+        (sum, p) => sum + (typeof p.maxPoints === 'number' && p.maxPoints > 0 ? p.maxPoints : 10),
+        0,
+      );
       const totalPoints = enrolled.reduce((sum, cp) => sum + (cp.points || 0), 0);
       const avgScore =
         enrolled.length > 0 && totalPoints > 0 ? Math.round(totalPoints / enrolled.length) : 0;
+      const avgScorePercent =
+        enrolled.length > 0 && courseMaxPoints > 0
+          ? Math.min(100, Math.round((totalPoints / enrolled.length / courseMaxPoints) * 100))
+          : Math.min(100, avgScore);
 
       const totalMistakes = enrolled.reduce((sum, cp) => sum + (cp.totalMistakes || 0), 0);
 
@@ -1037,7 +1027,7 @@ export async function GET(req: Request) {
         >;
         Object.values(stats).forEach((pStat) => {
           if ((pStat.mascotHelpCount || 0) > 0) {
-            mascotHelpedPhasesCount += pStat.mascotHelpCount || 0;
+            mascotHelpedPhasesCount += 1;
             if (pStat.improvedAfterMascot) {
               mascotImprovedPhasesCount += 1;
             }
@@ -1057,14 +1047,13 @@ export async function GET(req: Request) {
               100,
               Math.round(
                 completionRate * 0.4 +
-                  (avgScore / 100) * 40 +
+                  (avgScorePercent / 100) * 40 +
                   Math.max(0, 20 - Math.abs(pacingRatio - 1) * 20),
               ),
             )
           : 0;
 
       // Phase drop-off funnel
-      const phases = course.phases && course.phases.length > 0 ? course.phases : [];
 
       const dropoffFunnel = phases.map((phase, pIdx) => {
         const reachedCount = enrolled.filter((cp) => {
@@ -1103,13 +1092,7 @@ export async function GET(req: Request) {
               ? Math.round(totalMistakes / phases.length)
               : 0;
 
-        const phaseTitle =
-          typeof phase.title === 'object' && phase.title !== null
-            ? (phase.title as Record<string, string>).hu ||
-              (phase.title as Record<string, string>).en ||
-              (phase.title as Record<string, string>).ro ||
-              `Fázis #${pIdx + 1}`
-            : phase.title || `Fázis #${pIdx + 1}`;
+        const phaseTitle = pickLocalizedText(phase.title, reqLocale, copy.phaseFallback(pIdx + 1));
 
         const isBottleneck = pIdx > 0 && retentionRate < 72 && enrolledCount > 0;
         const status =
@@ -1123,10 +1106,10 @@ export async function GET(req: Request) {
 
         const recommendation =
           status === 'bottleneck'
-            ? 'Javasolt a fázis felosztása vagy kabala-segítség aktiválása a lemorzsolódás csökkentése érdekében.'
+            ? copy.phaseRecBottleneck
             : status === 'high_mistakes'
-              ? 'Érdemes megerősítő példát vagy részletesebb útmutatót adni ehhez a lépéshez.'
-              : 'A diákok stabilan és magabiztosan veszik ezt az akadályt.';
+              ? copy.phaseRecHighMistakes
+              : copy.phaseRecNormal;
 
         return {
           phaseId: phase.phaseId,
@@ -1159,7 +1142,7 @@ export async function GET(req: Request) {
             ? `${firstName} ${lastName}`.trim()
             : userEmail
               ? userEmail.split('@')[0]
-              : `Tanuló #${sIdx + 1}`;
+              : copy.studentFallback(sIdx + 1);
         const email = userEmail;
         const completedPhases = cp.completedPhases || [];
         const completedCount = completedPhases.length;
@@ -1171,10 +1154,8 @@ export async function GET(req: Request) {
         const currentPhaseIdx = cp.activePhaseIndex || 0;
         const currentPhase = phases[currentPhaseIdx] || phases[0];
         const currentPhaseTitle = currentPhase
-          ? typeof currentPhase.title === 'string'
-            ? currentPhase.title
-            : (currentPhase.title as Record<string, string>)?.hu || currentPhase.phaseId
-          : 'Kezdő lépés';
+          ? pickLocalizedText(currentPhase.title, reqLocale, currentPhase.phaseId)
+          : copy.startingStep;
 
         const isStruggling = (cp.totalMistakes || 0) >= 3 && !cp.isCompleted;
         const status =
@@ -1217,13 +1198,7 @@ export async function GET(req: Request) {
         };
       });
 
-      const courseTitle =
-        typeof course.title === 'object' && course.title !== null
-          ? (course.title as Record<string, string>).hu ||
-            (course.title as Record<string, string>).en ||
-            (course.title as Record<string, string>).ro ||
-            courseSlug
-          : course.title || courseSlug;
+      const courseTitle = pickLocalizedText(course.title, reqLocale, courseSlug);
 
       return {
         courseId: courseSlug,
@@ -1251,17 +1226,17 @@ export async function GET(req: Request) {
           const ins = (course as Record<string, unknown>).instructor as
             | { firstName?: string; lastName?: string; email?: string }
             | undefined;
-          if (!ins) return 'Rendszer / Admin';
+          if (!ins) return copy.systemAdmin;
           if (typeof ins === 'object' && ins !== null) {
             const name = `${ins.firstName || ''} ${ins.lastName || ''}`.trim();
-            return name || ins.email || 'Tanár';
+            return name || ins.email || copy.teacherFallback;
           }
           const matched = users.find((u) => String(u.id) === String(ins));
           if (matched) {
             const name = `${matched.firstName || ''} ${matched.lastName || ''}`.trim();
-            return name || matched.email || 'Tanár';
+            return name || matched.email || copy.teacherFallback;
           }
-          return 'Tanár';
+          return copy.teacherFallback;
         })(),
       };
     });
@@ -1283,9 +1258,21 @@ export async function GET(req: Request) {
         (sum, cp) => sum + Math.round((cp.totalTimeMs || 0) / 1000),
         0,
       );
+      const courseMaxPoints = phases.reduce(
+        (sum, p) => sum + (typeof p.maxPoints === 'number' && p.maxPoints > 0 ? p.maxPoints : 10),
+        0,
+      );
       const courseAvgScore =
-        enrolled.length > 0
-          ? Math.round(enrolled.reduce((sum, cp) => sum + (cp.points || 0), 0) / enrolled.length)
+        enrolled.length > 0 && courseMaxPoints > 0
+          ? Math.min(
+              100,
+              Math.round(
+                (enrolled.reduce((sum, cp) => sum + (cp.points || 0), 0) /
+                  enrolled.length /
+                  courseMaxPoints) *
+                  100,
+              ),
+            )
           : 0;
 
       phases.forEach((p) => {
@@ -1326,24 +1313,7 @@ export async function GET(req: Request) {
       return {
         type,
         sourceView: type,
-        label:
-          type === 'quiz'
-            ? 'Kvíz & Teszt'
-            : type === 'create' || type === 'gap-fill'
-              ? 'Kódkiegészítés'
-              : type === 'debug'
-                ? 'Kód Hibakeresés'
-                : type === 'control'
-                  ? 'Interaktív Irányítás'
-                  : type === 'video'
-                    ? 'Videó Alapozás'
-                    : type === 'match'
-                      ? 'Párosító Feladat'
-                      : type === 'order'
-                        ? 'Sorrendbe Rendező'
-                        : type === 'final-challenge' || type === 'simulation'
-                          ? 'Záró Szimuláció'
-                          : 'Elmélet & Leírás',
+        label: copy.taskTypeLabels[type] || copy.taskTypeLabels.info,
         avgTimeSec: avgDuration,
         avgMistakes:
           stats.totalPhases > 0 ? Number((stats.totalMistakes / stats.totalPhases).toFixed(1)) : 0,
@@ -1365,8 +1335,8 @@ export async function GET(req: Request) {
       if (entries.length === 0) return;
       const pResults = cp.phaseResults || {};
       const classify = (rating: string, phaseId: string, bucket: typeof initBuckets) => {
-        const isHigh = rating === 'high' || rating === 'confident';
-        const isCorrect = pResults[phaseId] === 'success' || cp.isCompleted === true;
+        const isHigh = rating === 'high' || rating === 'confident' || rating === 'very-sure';
+        const isCorrect = pResults[phaseId] === 'success';
         if (isHigh && isCorrect) bucket.hc++;
         else if (isHigh && !isCorrect) bucket.hi++;
         else if (!isHigh && isCorrect) bucket.lc++;
@@ -1426,14 +1396,7 @@ export async function GET(req: Request) {
 
     coursesToEvaluate.forEach((course) => {
       const courseSlug = course.slug || String(course.id);
-      const courseTitle =
-        typeof course.title === 'string'
-          ? course.title
-          : typeof course.title === 'object' && course.title !== null
-            ? (course.title as Record<string, string>).hu ||
-              (course.title as Record<string, string>).en ||
-              courseSlug
-            : courseSlug;
+      const courseTitle = pickLocalizedText(course.title, reqLocale, courseSlug);
       const enrolled = filteredCourseProgress.filter(
         (cp) => cp.courseId === courseSlug || cp.courseId === String(course.id),
       );
@@ -1449,6 +1412,10 @@ export async function GET(req: Request) {
         (e) =>
           e.eventType === 'mistake' ||
           e.eventType === 'quiz_failed' ||
+          (e.eventType === 'ordering_checked' && e.eventData?.allCorrect === false) ||
+          (e.eventType === 'matching_checked' && e.eventData?.allCorrect === false) ||
+          (e.eventType === 'gap_fill_checked' && e.eventData?.allCorrect === false) ||
+          (e.eventType === 'debug_checked' && e.eventData?.correct === false) ||
           (e.eventType === 'answer_submitted' &&
             e.eventData &&
             (e.eventData.correct === false || e.eventData.isCorrect === false)),
@@ -1466,12 +1433,8 @@ export async function GET(req: Request) {
         Object.entries(groupedEvents).forEach(([pId, evts], gIdx) => {
           const matchingPhase = phases.find((p) => p.phaseId === pId) || phases[gIdx] || phases[0];
           const phaseTitle = matchingPhase
-            ? typeof matchingPhase.title === 'string'
-              ? matchingPhase.title
-              : (matchingPhase.title as Record<string, string>)?.hu ||
-                (matchingPhase.title as Record<string, string>)?.en ||
-                matchingPhase.phaseId
-            : `Fázis #${gIdx + 1}`;
+            ? pickLocalizedText(matchingPhase.title, reqLocale, matchingPhase.phaseId)
+            : copy.phaseFallback(gIdx + 1);
           const sourceView = matchingPhase?.sourceView || 'quiz';
           const measuredEvts = evts.filter((e) => (e.durationMs || 0) > 0);
           const avgDuration =
@@ -1507,22 +1470,15 @@ export async function GET(req: Request) {
                 : avgDuration > 18
                   ? 'hesitant'
                   : 'misconception',
-            title: `Tanulói elakadás a(z) "${phaseTitle}" feladatnál`,
-            description: `A diákok több alkalommal választottak helytelen megoldást a(z) "${phaseTitle}" feladat végrehajtásakor.`,
+            title: copy.courseEvtTitle(phaseTitle),
+            description: copy.courseEvtDesc(phaseTitle),
             sampleExpected: sampleExpected
               ? String(sampleExpected.expectedAnswer || sampleExpected.correctAnswer)
               : undefined,
             sampleActual: sampleActual
               ? String(sampleActual.selectedAnswer || sampleActual.userAnswer)
               : undefined,
-            recommendation:
-              sourceView === 'quiz'
-                ? 'Érdemes átismételni az elméleti alapokat a csoporttal, vagy kiegészítő magyarázatot fűzni a teszthez.'
-                : sourceView === 'match'
-                  ? 'Gyakoroltassuk a fogalmak pontos jelentését és definícióit konkrét példákon keresztül.'
-                  : sourceView === 'order'
-                    ? 'Vezessük végig a tanulókat a lépéssorrend logikai ok-okozati összefüggésein.'
-                    : 'Gyakoroltassuk ezt a fázist közösen a következő órán.',
+            recommendation: copy.courseEvtRec(sourceView),
           });
         });
       } else if (courseTotalMistakes > 0 && phases.length > 0) {
@@ -1536,12 +1492,7 @@ export async function GET(req: Request) {
         const targetPhases = interactivePhases.length > 0 ? interactivePhases : phases;
 
         targetPhases.slice(0, 2).forEach((targetPhase, pIdx) => {
-          const phaseTitle =
-            typeof targetPhase.title === 'string'
-              ? targetPhase.title
-              : (targetPhase.title as Record<string, string>)?.hu ||
-                (targetPhase.title as Record<string, string>)?.en ||
-                targetPhase.phaseId;
+          const phaseTitle = pickLocalizedText(targetPhase.title, reqLocale, targetPhase.phaseId);
           const sourceView = targetPhase.sourceView || 'quiz';
           const mistakesForPhase = Math.max(
             1,
@@ -1563,27 +1514,11 @@ export async function GET(req: Request) {
                 : 0,
             avgHesitationSec: 0,
             confidenceType: 'misconception',
-            title: `Bizonytalanság a(z) "${phaseTitle}" feladatnál`,
-            description:
-              sourceView === 'quiz'
-                ? `A tanulók helytelen választ adtak meg a(z) "${phaseTitle}" tesztkérdéseire válaszolva.`
-                : sourceView === 'match'
-                  ? `A fogalmak vagy funkciók összekötésekor bizonytalanodtak el a diákok a(z) "${phaseTitle}" fázisban.`
-                  : sourceView === 'order'
-                    ? `A munkafolyamat helyes lépéssorrendjének meghatározásakor vétettek hibát a tanulók.`
-                    : sourceView === 'gap-fill'
-                      ? `A hiányzó szavak vagy kifejezések pontos beillesztése okozott nehézséget a diákoknak.`
-                      : `A feladat végrehajtása közben rögzített tanulói elakadás a(z) "${phaseTitle}" lépésnél.`,
+            title: copy.courseInferredTitle(phaseTitle),
+            description: copy.courseInferredDesc(sourceView, phaseTitle),
             sampleExpected: undefined, // NEVER FABRICATE FAKE CODE
             sampleActual: undefined, // NEVER FABRICATE FAKE CODE
-            recommendation:
-              sourceView === 'quiz'
-                ? 'Érdemes a következő óra elején röviden átismételni a témakör kulcsfogalmait és kérdéseit.'
-                : sourceView === 'match'
-                  ? 'Hangsúlyozzuk a fogalompárok közötti logikai kapcsolatokat és különbségeket.'
-                  : sourceView === 'order'
-                    ? 'Vezessük végig a csoportot a folyamat logikai láncolatán lépésről lépésre.'
-                    : 'Beszéljük át a feladat elvárásait és nyújtsunk kiegészítő magyarázatot.',
+            recommendation: copy.courseInferredRec(sourceView),
           });
         });
       }
@@ -1594,7 +1529,7 @@ export async function GET(req: Request) {
     let filteredMistakesAnalysis = allMistakesAnalysis;
     if (courseFilter !== 'all') {
       filteredMistakesAnalysis = filteredMistakesAnalysis.filter(
-        (m) => m.courseId === courseFilter || m.courseId.includes(courseFilter),
+        (m) => m.courseId === courseFilter,
       );
     }
     if (difficultyFilter !== 'all') {
@@ -1612,7 +1547,7 @@ export async function GET(req: Request) {
     let filteredCoursesEvaluationList = coursesEvaluationList;
     if (courseFilter !== 'all') {
       filteredCoursesEvaluationList = filteredCoursesEvaluationList.filter(
-        (c) => c.courseId === courseFilter || c.courseId.includes(courseFilter),
+        (c) => c.courseId === courseFilter,
       );
     }
     if (difficultyFilter !== 'all') {
@@ -1624,7 +1559,7 @@ export async function GET(req: Request) {
     // ─── ACCURATE, DYNAMIC EXECUTIVE KPIS ───
     let activeLearnersCount = 0;
     let totalRecordedHours = 0;
-    let formattedTotalTime = '0 perc';
+    let formattedTotalTime = copy.zeroMinutesLabel;
     let totalCoursesCompleted = 0;
     let totalCompletedCombined = 0;
     let totalMistakesRecorded = 0;
@@ -1632,9 +1567,7 @@ export async function GET(req: Request) {
     let avgErrorRatePercent = 0;
 
     if (courseFilter !== 'all') {
-      const activeCourseData = coursesEvaluationList.find(
-        (c) => c.courseId === courseFilter || c.courseId.includes(courseFilter),
-      );
+      const activeCourseData = coursesEvaluationList.find((c) => c.courseId === courseFilter);
       if (activeCourseData) {
         activeLearnersCount = activeCourseData.enrolledCount;
         const cProgress = filteredCourseProgress.filter(
@@ -1643,7 +1576,8 @@ export async function GET(req: Request) {
         const cTimeMs = cProgress.reduce((s, cp) => s + (cp.totalTimeMs || 0), 0);
         const cMinutes = Math.round(cTimeMs / 60000);
         totalRecordedHours = Number((cTimeMs / (1000 * 60 * 60)).toFixed(1));
-        formattedTotalTime = cMinutes < 60 ? `${cMinutes} perc` : `${totalRecordedHours} óra`;
+        formattedTotalTime =
+          cMinutes < 60 ? copy.formatMinutes(cMinutes) : copy.formatHours(totalRecordedHours);
         totalCoursesCompleted = activeCourseData.completedCount;
         totalCompletedCombined = activeCourseData.completedCount;
         totalMistakesRecorded = activeCourseData.totalMistakes;
@@ -1676,19 +1610,32 @@ export async function GET(req: Request) {
         (s, cp) => s + (cp.totalTimeMs || 0),
         0,
       );
-      const allMinutes = Math.round(allCoursesTimeMs / 60000);
-      totalRecordedHours = Number((allCoursesTimeMs / (1000 * 60 * 60)).toFixed(1));
-      formattedTotalTime = allMinutes < 60 ? `${allMinutes} perc` : `${totalRecordedHours} óra`;
+      const allAlgosTimeMs = scopedProgressDocs.reduce((s, p) => s + (p.totalTimeSpentMs || 0), 0);
+      const combinedTimeMs = allCoursesTimeMs + allAlgosTimeMs;
+      const allMinutes = Math.round(combinedTimeMs / 60000);
+      totalRecordedHours = Number((combinedTimeMs / (1000 * 60 * 60)).toFixed(1));
+      formattedTotalTime =
+        allMinutes < 60 ? copy.formatMinutes(allMinutes) : copy.formatHours(totalRecordedHours);
       totalCoursesCompleted = filteredCourseProgress.filter((cp) => cp.isCompleted === true).length;
       totalCompletedCombined = totalCoursesCompleted;
-      totalMistakesRecorded = filteredCourseProgress.reduce(
+      const allCoursesMistakes = filteredCourseProgress.reduce(
         (s, cp) => s + (cp.totalMistakes || 0),
         0,
       );
-      const totalPhasesAttempted = coursesEvaluationList.reduce(
+      const allAlgosMistakes = scopedProgressDocs.reduce(
+        (s, p) => s + (p.controlMistakes || 0) + (p.createMistakes || 0),
+        0,
+      );
+      totalMistakesRecorded = allCoursesMistakes + allAlgosMistakes;
+      const totalCoursePhasesAttempted = coursesEvaluationList.reduce(
         (s, c) => s + c.enrolledCount * (c.dropoffFunnel?.length || 1),
         0,
       );
+      const totalAlgoAttempts = scopedProgressDocs.reduce(
+        (s, p) => s + ((p.controlAttempts || 0) + (p.createAttempts || 0) || 1),
+        0,
+      );
+      const totalPhasesAttempted = totalCoursePhasesAttempted + totalAlgoAttempts;
       avgErrorRatePercent =
         totalPhasesAttempted > 0
           ? Math.min(
@@ -1711,7 +1658,7 @@ export async function GET(req: Request) {
 
     // Timeline Trends (Daily Aggregation from actual recorded learning events)
     const daysCount = timeRangeFilter === '7d' ? 7 : timeRangeFilter === '30d' ? 14 : 30;
-    const dayNamesHU = ['Vas', 'Hét', 'Kedd', 'Sze', 'Csüt', 'Pén', 'Szo'];
+    const dayNames = copy.dayNames;
 
     const eventsByDate: Record<
       string,
@@ -1740,6 +1687,10 @@ export async function GET(req: Request) {
         evt.eventType === 'control_selection_mistake' ||
         evt.eventType === 'mistake' ||
         evt.eventType === 'quiz_failed' ||
+        (evt.eventType === 'ordering_checked' && evt.eventData?.allCorrect === false) ||
+        (evt.eventType === 'matching_checked' && evt.eventData?.allCorrect === false) ||
+        (evt.eventType === 'gap_fill_checked' && evt.eventData?.allCorrect === false) ||
+        (evt.eventType === 'debug_checked' && evt.eventData?.correct === false) ||
         (evt.eventType === 'control_decision' && evt.eventData?.isCorrect === false) ||
         (evt.eventType === 'create_blank_attempt' && evt.eventData?.correct === false) ||
         (evt.eventType === 'answer_submitted' &&
@@ -1748,6 +1699,10 @@ export async function GET(req: Request) {
       const isSuccessOutcome =
         (evt.eventType === 'control_decision' && evt.eventData?.isCorrect === true) ||
         (evt.eventType === 'create_blank_attempt' && evt.eventData?.correct === true) ||
+        (evt.eventType === 'ordering_checked' && evt.eventData?.allCorrect === true) ||
+        (evt.eventType === 'matching_checked' && evt.eventData?.allCorrect === true) ||
+        (evt.eventType === 'gap_fill_checked' && evt.eventData?.allCorrect === true) ||
+        (evt.eventType === 'debug_checked' && evt.eventData?.correct === true) ||
         (evt.eventType === 'answer_submitted' &&
           (evt.eventData?.correct === true || evt.eventData?.isCorrect === true)) ||
         evt.eventType === 'alive_code_success';
@@ -1765,7 +1720,7 @@ export async function GET(req: Request) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const dateStr = d.toISOString().split('T')[0];
-      const dayLabel = `${dayNamesHU[d.getDay()]} (${d.getMonth() + 1}.${d.getDate()})`;
+      const dayLabel = `${dayNames[d.getDay()]} (${d.getMonth() + 1}.${d.getDate()})`;
       const dayBucket = eventsByDate[dateStr];
 
       if (!dayBucket) {
@@ -1835,57 +1790,52 @@ export async function GET(req: Request) {
 
     const competencyRadar = [
       {
-        subject: 'Vizuális Felismerés',
+        subject: copy.competencyRadar[0].subject,
         studentScore: videoAnimationRate,
         benchmarkScore: 80,
         fullMark: 100,
-        description: 'Táncos mozdulatok, tömbelemek és struktúrák vizuális megértése',
+        description: copy.competencyRadar[0].description,
       },
       {
-        subject: 'Invariáns-követés',
+        subject: copy.competencyRadar[1].subject,
         studentScore: invariantScore,
         benchmarkScore: 75,
         fullMark: 100,
-        description: 'Rendezett résztömbök és ciklus-invariánsok tudatos követése',
+        description: copy.competencyRadar[1].description,
       },
       {
-        subject: 'Hiba-rekonstrukció',
+        subject: copy.competencyRadar[2].subject,
         studentScore: retryAttempt1Total > 0 ? retrySuccessRate : 0,
         benchmarkScore: 70,
         fullMark: 100,
-        description: 'Hibás kód- és logikai lépések önálló felismerése és korrekciója',
+        description: copy.competencyRadar[2].description,
       },
       {
-        subject: 'Kódkiegészítés (Create)',
+        subject: copy.competencyRadar[3].subject,
         studentScore: createScore,
         benchmarkScore: 75,
         fullMark: 100,
-        description: 'Szintaxis, ciklusfejek és hiányzó feltételek pontos kitöltése',
+        description: copy.competencyRadar[3].description,
       },
       {
-        subject: 'Magabiztosság (CBL)',
+        subject: copy.competencyRadar[4].subject,
         studentScore: totalConfRatings > 0 ? confidenceMatrix.mastery : 0,
         benchmarkScore: 75,
         fullMark: 100,
-        description: 'Reális önértékelés (Mester zóna, tévképzetek kiküszöbölése)',
+        description: copy.competencyRadar[4].description,
       },
       {
-        subject: 'Kognitív Reflexió',
+        subject: copy.competencyRadar[5].subject,
         studentScore: reflectionScore,
         benchmarkScore: 80,
         fullMark: 100,
-        description: 'Hiba utáni tudatos lelassulás és megfontolt döntéshozatal',
+        description: copy.competencyRadar[5].description,
       },
     ];
 
     // Weekly Hourly Activity Heatmap (aggregated from real event timestamps)
-    const heatmapDays = ['Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'Péntek', 'Szombat', 'Vasárnap'];
-    const heatmapTimeSlots = [
-      { id: 'morning', label: 'Délelőtt (08:00 - 12:00)' },
-      { id: 'afternoon', label: 'Délután (12:00 - 16:00)' },
-      { id: 'evening', label: 'Kora Este (16:00 - 20:00)' },
-      { id: 'night', label: 'Késő Este (20:00 - 24:00)' },
-    ];
+    const heatmapDays = copy.heatmapDays;
+    const heatmapTimeSlots = copy.heatmapTimeSlots;
 
     const heatmapBuckets: Array<Record<string, Set<string>>> = heatmapDays.map(() => ({
       morning: new Set<string>(),

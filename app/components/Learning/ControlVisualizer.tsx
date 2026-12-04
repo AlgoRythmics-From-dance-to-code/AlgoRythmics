@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle, XCircle, Lightbulb, RotateCcw } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import SortingVisualizer from './SortingVisualizer';
 import QueensControl from './QueensControl';
 import { useAnalytics } from '../../hooks/useAnalytics';
@@ -18,21 +19,60 @@ interface ControlVisualizerProps {
 
 export default function ControlVisualizer({ algorithmId, onMistake }: ControlVisualizerProps) {
   const { t } = useLocale();
+  const algo = getAlgorithm(algorithmId);
+
+  if (!algo) {
+    return (
+      <div className="text-center py-20 text-gray-500">{t('algorithms.detail.coming_soon')}</div>
+    );
+  }
+
+  // N-Queens: use dedicated puzzle UI before mounting array-control analytics/steps
+  if (algo.category === 'backtracking') {
+    const boardSize = algo.defaultArray?.[0] ?? 8;
+    return <QueensControl n={boardSize} algorithmId={algorithmId} onMistake={onMistake} />;
+  }
+
+  return <ArrayControlVisualizer algorithmId={algorithmId} onMistake={onMistake} />;
+}
+
+function ArrayControlVisualizer({ algorithmId, onMistake }: ControlVisualizerProps) {
+  const { t } = useLocale();
+  const { status: sessionStatus } = useSession();
   const { trackEvent, updateProgress } = useAnalytics(algorithmId, 'control');
 
   const algo = getAlgorithm(algorithmId);
-  // For N-Queens we use a dedicated step type where every interactive step is a "Try" step (swapping: false)
-  // immediately followed by the outcome (safe: swapping: false with sortedIndices including row,
-  // or conflict: swapping: true).
   const steps = useMemo(() => (algo ? algo.generateSteps(algo.defaultArray) : []), [algo]);
 
   const isSorting = algo?.category === 'sorting' || algo?.category === 'fun';
-  const isBacktracking = algo?.category === 'backtracking';
+  const isBacktracking = false;
   const selectionLimit = isSorting ? 2 : 1;
 
+  const isInteractiveStep = useCallback(
+    (s?: { activeIndices: number[]; swapping: boolean }) =>
+      Boolean(
+        s &&
+        (isSorting ? s.activeIndices.length === 2 && !s.swapping : s.activeIndices.length === 1),
+      ),
+    [isSorting],
+  );
+
+  const findNextInteractiveStep = useCallback(
+    (fromIndex: number) => {
+      for (let i = Math.max(1, fromIndex); i < steps.length; i++) {
+        if (isInteractiveStep(steps[i])) return i;
+      }
+      return steps.length;
+    },
+    [steps, isInteractiveStep],
+  );
+
   const [expectedStepIndex, setExpectedStepIndex] = useState(() => {
-    // Find the first step that actually requires an interaction (has active indices)
-    const firstInteractive = steps.findIndex((s, i) => i > 0 && s.activeIndices.length > 0);
+    const firstInteractive = steps.findIndex(
+      (s, i) =>
+        i > 0 &&
+        (isSorting ? s.activeIndices.length === 2 && !s.swapping : s.activeIndices.length === 1),
+    );
     return firstInteractive !== -1 ? firstInteractive : 1;
   });
 
@@ -62,6 +102,25 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
   }, [setInteractionLocked]);
 
   const startTime = useRef(Date.now());
+  const isTransitioningRef = useRef(false);
+  const prevAlgoIdRef = useRef(algorithmId);
+
+  React.useEffect(() => {
+    if (prevAlgoIdRef.current !== algorithmId) {
+      prevAlgoIdRef.current = algorithmId;
+      isTransitioningRef.current = false;
+      setExpectedStepIndex(findNextInteractiveStep(1));
+      setSelectedIndices([]);
+      setFeedback(null);
+      setMistakes(0);
+      setCorrectFirstTry(0);
+      setTotalCorrect(0);
+      setIsComplete(false);
+      setAttemptedWrong(false);
+      setInteractionMode('select');
+      startTime.current = Date.now();
+    }
+  }, [algorithmId, findNextInteractiveStep]);
 
   const currentExpected = steps[expectedStepIndex];
   const isFinished = expectedStepIndex >= steps.length - 1;
@@ -94,6 +153,7 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
         currentExpected,
       ],
     ),
+    isComplete,
   );
 
   React.useEffect(() => {
@@ -107,42 +167,59 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
     };
   }, [algorithmId, updateProgress]);
 
-  const finishControl = useCallback(() => {
-    setIsComplete(true);
-    const elapsed = Date.now() - startTime.current;
-    const score = totalCorrect > 0 ? Math.round((correctFirstTry / totalCorrect) * 100) : 100;
+  const finishControl = useCallback(
+    (finalFirstTry?: number, finalTotal?: number) => {
+      setIsComplete(true);
+      const elapsed = Date.now() - startTime.current;
+      const firstTryVal = finalFirstTry ?? correctFirstTry;
+      const totalVal = finalTotal ?? totalCorrect;
+      const score = totalVal > 0 ? Math.round((firstTryVal / totalVal) * 100) : 100;
 
-    trackEvent('control_complete', { score, mistakes, timeMs: elapsed });
+      trackEvent('control_complete', { score, mistakes, timeMs: elapsed });
 
-    // Determine if this is a new best time
-    const existingBestTime = progressRef.current?.controlBestTimeMs || 0;
-    const isNewBestTime = elapsed > 0 && (existingBestTime === 0 || elapsed < existingBestTime);
+      // Determine if this is a new best time
+      const existingBestTime = progressRef.current?.controlBestTimeMs || 0;
+      const isNewBestTime = elapsed > 0 && (existingBestTime === 0 || elapsed < existingBestTime);
+      const bestScore = Math.max(progressRef.current?.controlBestScore || 0, score);
 
-    updateProgress(
-      {
-        controlCompleted: true,
-        controlBestScore: score,
-        controlMistakes: mistakes,
-        controlBestTimeMs: isNewBestTime ? elapsed : existingBestTime,
-        controlCompletedAt: new Date().toISOString(),
-      },
-      true,
-    );
-
-    // Force immediate sync on finish
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [algorithmId]: store.algorithmProgress[algorithmId],
+      updateProgress(
+        {
+          controlCompleted: true,
+          controlBestScore: bestScore,
+          controlMistakes: mistakes,
+          controlAttempts: (progressRef.current?.controlAttempts || 0) + 1,
+          controlBestTimeMs: isNewBestTime ? elapsed : existingBestTime,
+          controlCompletedAt: new Date().toISOString(),
         },
-      }),
-    }).catch((err) => console.error('[ControlVisualizer] Failed to sync finish:', err));
-  }, [correctFirstTry, totalCorrect, mistakes, trackEvent, updateProgress, algorithmId]);
+        true,
+      );
+
+      // Force immediate sync on finish when authenticated
+      if (sessionStatus === 'authenticated') {
+        const store = useAlgorithmStore.getState();
+        fetch('/api/account/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            completedIds: store.completedIds,
+            visualizerProgress: store.visualizerProgress,
+            algorithmProgress: {
+              [algorithmId]: store.algorithmProgress[algorithmId],
+            },
+          }),
+        }).catch((err) => console.error('[ControlVisualizer] Failed to sync finish:', err));
+      }
+    },
+    [
+      correctFirstTry,
+      totalCorrect,
+      mistakes,
+      trackEvent,
+      updateProgress,
+      algorithmId,
+      sessionStatus,
+    ],
+  );
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
@@ -224,28 +301,57 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
   // Sorting: Handle swap/stay decision
   const handleSortingDecision = useCallback(
     (action: 'swap' | 'stay') => {
-      if (!currentExpected) return;
+      if (!currentExpected || isTransitioningRef.current) return;
       const nextIdx = expectedStepIndex + 1;
       const stepAfter = steps[nextIdx];
-      const shouldSwap = stepAfter && stepAfter.swapping;
+      const swapsSamePair = (a?: number[], b?: number[]) =>
+        Boolean(
+          a &&
+          b &&
+          a.length === 2 &&
+          b.length === 2 &&
+          ((a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0])),
+        );
+      const isBogosortShuffle = algorithmId === 'bogosort' && Boolean(stepAfter?.swapping);
+      const nextNonInteractiveSwap =
+        algorithmId === 'selection-sort' &&
+        Boolean(
+          stepAfter &&
+          !stepAfter.swapping &&
+          !isInteractiveStep(stepAfter) &&
+          steps[nextIdx + 1]?.swapping &&
+          swapsSamePair(currentExpected.activeIndices, steps[nextIdx + 1]?.activeIndices),
+        );
+      const directPairSwap =
+        Boolean(stepAfter?.swapping) &&
+        swapsSamePair(currentExpected.activeIndices, stepAfter?.activeIndices);
+      const shouldSwap = isBogosortShuffle || directPairSwap || nextNonInteractiveSwap;
       const isCorrectDecision =
         (action === 'swap' && shouldSwap) || (action === 'stay' && !shouldSwap);
 
       if (isCorrectDecision) {
+        isTransitioningRef.current = true;
         setFeedback('correct');
-        if (!attemptedWrong) setCorrectFirstTry((c) => c + 1);
-        setTotalCorrect((c) => c + 1);
+        const nextFirstTry = attemptedWrong ? correctFirstTry : correctFirstTry + 1;
+        const nextTotal = totalCorrect + 1;
+        if (!attemptedWrong) setCorrectFirstTry(nextFirstTry);
+        setTotalCorrect(nextTotal);
         trackEvent('control_decision', { action, isCorrect: true, step: expectedStepIndex });
 
         setTimeout(() => {
           let advanceIdx = nextIdx;
-          if (stepAfter?.swapping) advanceIdx++;
-          while (advanceIdx < steps.length && steps[advanceIdx].activeIndices.length === 0) {
+          if (nextNonInteractiveSwap) {
+            advanceIdx += 2;
+          } else if (shouldSwap) {
+            advanceIdx++;
+          }
+          while (advanceIdx < steps.length && !isInteractiveStep(steps[advanceIdx])) {
             advanceIdx++;
           }
 
           if (advanceIdx >= steps.length) {
-            finishControl();
+            setExpectedStepIndex(steps.length - 1);
+            finishControl(nextFirstTry, nextTotal);
           } else {
             setExpectedStepIndex(advanceIdx);
           }
@@ -253,6 +359,7 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
           setFeedback(null);
           setAttemptedWrong(false);
           setInteractionMode('select');
+          isTransitioningRef.current = false;
         }, 150);
       } else {
         setFeedback('incorrect');
@@ -269,8 +376,12 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
       currentExpected,
       expectedStepIndex,
       steps,
+      algorithmId,
       trackEvent,
       attemptedWrong,
+      correctFirstTry,
+      totalCorrect,
+      isInteractiveStep,
       finishControl,
       mistakes,
       updateProgress,
@@ -281,7 +392,7 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
   // Search: Combined selection + decision
   const handleSearchDecision = useCallback(
     (action: 'found' | 'next') => {
-      if (!currentExpected) return;
+      if (!currentExpected || isTransitioningRef.current) return;
 
       // First validate the selection
       const selectionIsCorrect =
@@ -307,29 +418,34 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
         (action === 'found' && nextStepIsFound) || (action === 'next' && !nextStepIsFound);
 
       if (isCorrectDecision) {
+        isTransitioningRef.current = true;
         setFeedback('correct');
-        if (!attemptedWrong) setCorrectFirstTry((c) => c + 1);
-        setTotalCorrect((c) => c + 1);
+        const nextFirstTry = attemptedWrong ? correctFirstTry : correctFirstTry + 1;
+        const nextTotal = totalCorrect + 1;
+        if (!attemptedWrong) setCorrectFirstTry(nextFirstTry);
+        setTotalCorrect(nextTotal);
         trackEvent('control_decision', { action, isCorrect: true, step: expectedStepIndex });
 
         setTimeout(() => {
           let advanceIdx = nextIdx;
           while (
             advanceIdx < steps.length &&
-            (steps[advanceIdx].activeIndices.length === 0 ||
+            (!isInteractiveStep(steps[advanceIdx]) ||
               steps[advanceIdx].activeIndices[0] === currentExpected.activeIndices[0])
           ) {
             advanceIdx++;
           }
 
           if (advanceIdx >= steps.length) {
-            finishControl();
+            setExpectedStepIndex(steps.length - 1);
+            finishControl(nextFirstTry, nextTotal);
           } else {
             setExpectedStepIndex(advanceIdx);
           }
           setSelectedIndices([]);
           setFeedback(null);
           setAttemptedWrong(false);
+          isTransitioningRef.current = false;
         }, 150);
       } else {
         setFeedback('incorrect');
@@ -348,6 +464,9 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
       steps,
       trackEvent,
       attemptedWrong,
+      correctFirstTry,
+      totalCorrect,
+      isInteractiveStep,
       selectedIndices,
       finishControl,
       mistakes,
@@ -366,7 +485,8 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
   }, [currentExpected, expectedStepIndex, trackEvent, updateProgress, progress]);
 
   const handleReset = useCallback(() => {
-    setExpectedStepIndex(1);
+    isTransitioningRef.current = false;
+    setExpectedStepIndex(findNextInteractiveStep(1));
     setSelectedIndices([]);
     setFeedback(null);
     setMistakes(0);
@@ -393,24 +513,28 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
       true,
     );
 
-    // 2. Force manual sync on reset
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [algorithmId]: store.algorithmProgress[algorithmId],
-        },
-      }),
-    }).catch((err) => console.error('[ControlVisualizer] Failed to sync reset:', err));
+    // 2. Force manual sync on reset when authenticated
+    if (sessionStatus === 'authenticated') {
+      const store = useAlgorithmStore.getState();
+      fetch('/api/account/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          completedIds: store.completedIds,
+          visualizerProgress: store.visualizerProgress,
+          algorithmProgress: {
+            [algorithmId]: store.algorithmProgress[algorithmId],
+          },
+        }),
+      }).catch((err) => console.error('[ControlVisualizer] Failed to sync reset:', err));
+    }
 
     startTime.current = Date.now();
   }, [
     algorithmId,
+    findNextInteractiveStep,
     resetAlgorithmProgressTab,
+    sessionStatus,
     trackEvent,
     updateProgress,
     progress?.controlTotalTimeMs,
@@ -425,18 +549,21 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
       {
         ...step,
         activeIndices: interactionMode === 'decide' ? step.activeIndices : [],
-        sortedIndices: isComplete
-          ? step.array.map((_: unknown, i: number) => i)
-          : step.sortedIndices,
+        sortedIndices:
+          isComplete && isSorting
+            ? step.array.map((_: unknown, i: number) => i)
+            : step.sortedIndices,
         swapping: interactionMode === 'decide' ? step.swapping : false,
         description: isComplete
-          ? t('visualizer.sorted_complete')
+          ? isSorting
+            ? t('visualizer.sorted_complete')
+            : t('control.found_it')
           : interactionMode === 'decide'
             ? step.description
             : '',
       },
     ];
-  }, [steps, expectedStepIndex, interactionMode, isComplete, t]);
+  }, [steps, expectedStepIndex, interactionMode, isComplete, isSorting, t]);
 
   // ── Hint content ───────────────────────────────────────────────────────────
 
@@ -455,30 +582,8 @@ export default function ControlVisualizer({ algorithmId, onMistake }: ControlVis
     );
   }
 
-  // N-Queens: use dedicated puzzle UI
-  if (isBacktracking) {
-    const boardSize = algo.defaultArray?.[0] ?? 8;
-    return <QueensControl n={boardSize} algorithmId={algorithmId} onMistake={onMistake} />;
-  }
-
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col items-center gap-6">
-      {/* Search target badge */}
-      {currentExpected?.target !== undefined && !isBacktracking && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 shadow-sm"
-        >
-          <span className="font-montserrat text-xs font-bold text-amber-600 uppercase tracking-wider">
-            {t('visualizer.searching_for')}:
-          </span>
-          <span className="font-montserrat font-bold text-lg text-amber-700 dark:text-amber-400">
-            {currentExpected.target}
-          </span>
-        </motion.div>
-      )}
-
       {/* Instruction */}
       <div data-mascot-anchor="control-instruction" className="w-full text-center">
         <p className="font-montserrat font-bold text-sm text-gray-500 dark:text-gray-400 uppercase tracking-widest leading-relaxed">

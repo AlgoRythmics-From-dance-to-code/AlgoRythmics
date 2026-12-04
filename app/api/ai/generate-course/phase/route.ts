@@ -136,10 +136,15 @@ export async function POST(req: NextRequest) {
     }
 
     const phaseView = phase.sourceView || 'control';
-    const phaseTitleHu =
-      typeof phase.title === 'object' ? phase.title.hu : String(phase.title || '');
-    const phaseSummaryHu =
-      typeof phase.summary === 'object' ? phase.summary.hu : String(phase.summary || '');
+    const extractPhaseText = (val: unknown): string => {
+      if (val && typeof val === 'object') {
+        const obj = val as Record<string, unknown>;
+        return String(obj.hu || obj.en || obj.ro || '');
+      }
+      return typeof val === 'string' ? val : String(val || '');
+    };
+    const phaseTitleHu = extractPhaseText(phase.title);
+    const phaseSummaryHu = extractPhaseText(phase.summary);
     const courseTopic = courseContext.topic || 'Általános témakör';
     const courseDifficulty = courseContext.difficulty || 'Beginner';
 
@@ -270,14 +275,20 @@ Generate the detailed phase content matching the requested schema. Provide natur
         : undefined,
       customVideoId: rawPhase.customVideoId?.trim() || phase.customVideoId || '',
       quiz: Array.isArray(rawPhase.quiz)
-        ? rawPhase.quiz.map((q) => ({
-            question: sanitizeLocalizedField(q.question, 'Kérdés'),
-            options: (q.options || []).map((o) => ({
+        ? rawPhase.quiz.map((q) => {
+            const options = (q.options || []).map((o) => ({
               option: sanitizeLocalizedField(o.option, 'Válasz'),
-            })),
-            correctIndex: Math.max(0, Number(q.correctIndex) || 0),
-            explanation: sanitizeLocalizedField(q.explanation, 'Magyarázat'),
-          }))
+            }));
+            return {
+              question: sanitizeLocalizedField(q.question, 'Kérdés'),
+              options,
+              correctIndex: Math.min(
+                Math.max(0, Number(q.correctIndex) || 0),
+                Math.max(0, options.length - 1),
+              ),
+              explanation: sanitizeLocalizedField(q.explanation, 'Magyarázat'),
+            };
+          })
         : undefined,
       matching: Array.isArray(rawPhase.matching)
         ? rawPhase.matching.map((m) => ({

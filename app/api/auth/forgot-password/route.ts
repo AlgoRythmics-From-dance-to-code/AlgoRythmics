@@ -54,9 +54,12 @@ export async function POST(req: Request) {
     const lastRequest = user.lastResetRequest ? new Date(user.lastResetRequest).getTime() : 0;
     const now = Date.now();
 
-    // 15 minutes limit (15 * 60 * 1000 ms)
+    // 15 minutes limit (15 * 60 * 1000 ms) — return identical generic response to prevent user enumeration
     if (now - lastRequest < 15 * 60 * 1000) {
-      return NextResponse.json({ error: t('login.errors.rate_limit_error') }, { status: 429 });
+      return NextResponse.json({
+        title: t('login.forgot_password_success_title'),
+        message: t('login.forgot_password_success_desc'),
+      });
     }
 
     // Trigger Payload's forgotPassword operation

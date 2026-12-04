@@ -34,7 +34,7 @@ export default function AboutPage() {
       <div className="max-w-[1200px] mx-auto px-6 py-16 md:py-20">
         <div className="flex flex-col md:flex-row items-center gap-10 md:gap-16">
           <div className="flex-1 text-center md:text-left">
-            <h2 className="font-montserrat font-bold text-2xl sm:text-3xl lg:text-4xl mb-6 text-[#36D6BA]">
+            <h2 className="font-montserrat font-bold text-2xl sm:text-3xl lg:text-4xl mb-6 text-[#1D8A76] dark:text-[#36D6BA]">
               {t('about.mission_title')}
             </h2>
             <p
@@ -111,7 +111,7 @@ export default function AboutPage() {
               >
                 {step.number}
               </div>
-              <h3 className="font-montserrat font-bold text-lg sm:text-xl mb-3 text-[#36D6BA]">
+              <h3 className="font-montserrat font-bold text-lg sm:text-xl mb-3 text-[#1D8A76] dark:text-[#36D6BA]">
                 {t(`about.steps.${step.number}.title`)}
               </h3>
               <p

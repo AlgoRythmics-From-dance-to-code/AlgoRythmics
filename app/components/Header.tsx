@@ -132,15 +132,9 @@ export default function Header() {
                 prefetch={true}
               />
               <NavLink
-                href={ROUTES.MULTIPLAYER}
-                label={t('nav.multiplayer') || 'Multiplayer'}
-                active={pathname?.startsWith(ROUTES.MULTIPLAYER) ?? false}
-                prefetch={true}
-              />
-              <NavLink
                 href={ROUTES.COURSES}
                 label={t('nav.courses')}
-                active={pathname === ROUTES.COURSES}
+                active={pathname?.startsWith(ROUTES.COURSES) ?? false}
                 prefetch={true}
               />
             </>
@@ -366,6 +360,7 @@ export default function Header() {
                       {isAdmin && (
                         <Link
                           href="/api/auth/sso?redirect=/admin"
+                          prefetch={false}
                           onClick={() => setProfileDropdownOpen(false)}
                           className="flex items-center gap-3 px-4 py-2.5 text-gray-700 dark:text-gray-200 hover:bg-purple-50/60 dark:hover:bg-white/5 transition-colors group"
                         >
@@ -443,7 +438,7 @@ export default function Header() {
 
       {/* Mobile menu */}
       {menuOpen && (
-        <div className="md:hidden absolute top-[var(--header-height)] left-0 right-0 bg-[#269984] shadow-2xl border-t border-white/10 overflow-hidden animate-in slide-in-from-top-2 duration-300">
+        <div className="md:hidden absolute top-[var(--header-height)] left-0 right-0 max-h-[calc(100vh-var(--header-height))] overflow-y-auto bg-[#269984] shadow-2xl border-t border-white/10 animate-in slide-in-from-top-2 duration-300">
           <nav className="flex flex-col p-8 gap-6">
             {isAuthenticated ? (
               <div className="flex flex-col gap-5">
@@ -462,15 +457,8 @@ export default function Header() {
                   {t('nav.algorithms')}
                 </Link>
                 <Link
-                  href={ROUTES.MULTIPLAYER}
-                  className={`font-montserrat text-xl ${pathname?.startsWith(ROUTES.MULTIPLAYER) ? 'text-white font-bold' : 'text-white/80 transition-colors'}`}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  {t('nav.multiplayer') || 'Multiplayer'}
-                </Link>
-                <Link
                   href={ROUTES.COURSES}
-                  className={`font-montserrat text-xl ${pathname === ROUTES.COURSES ? 'text-white font-bold' : 'text-white/80 transition-colors'}`}
+                  className={`font-montserrat text-xl ${pathname?.startsWith(ROUTES.COURSES) ? 'text-white font-bold' : 'text-white/80 transition-colors'}`}
                   onClick={() => setMenuOpen(false)}
                 >
                   {t('nav.courses')}
@@ -621,7 +609,11 @@ export default function Header() {
                         <span>
                           {isAdmin
                             ? t('admin.pedagogy_statistics') || 'Rendszer Statisztikák'
-                            : 'Saját Statisztikák'}
+                            : locale === 'en'
+                              ? 'My Statistics'
+                              : locale === 'ro'
+                                ? 'Statisticile mele'
+                                : 'Saját Statisztikák'}
                         </span>
                       </Link>
                       {isAdmin && (
@@ -631,12 +623,19 @@ export default function Header() {
                           onClick={() => setMenuOpen(false)}
                         >
                           <Zap className="w-4 h-4 text-purple-200" />
-                          <span>Algoritmus Statisztikák (Admin)</span>
+                          <span>
+                            {locale === 'en'
+                              ? 'Algorithm Statistics (Admin)'
+                              : locale === 'ro'
+                                ? 'Statistici Algoritmi (Admin)'
+                                : 'Algoritmus Statisztikák (Admin)'}
+                          </span>
                         </Link>
                       )}
                       {isAdmin && (
                         <Link
                           href="/api/auth/sso?redirect=/admin"
+                          prefetch={false}
                           className="flex items-center gap-3 font-montserrat text-purple-100 bg-white/10 hover:bg-white/20 p-2.5 rounded-xl transition-colors text-sm font-bold"
                           onClick={() => setMenuOpen(false)}
                         >

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ShieldCheck, Info, Award } from 'lucide-react';
+import { useLocale } from '../../../i18n/LocaleProvider';
 
 export interface CompetencyItem {
   subject: string;
@@ -17,6 +18,7 @@ interface SkillRadarChartProps {
 }
 
 export default function SkillRadarChart({ data }: SkillRadarChartProps) {
+  const { t } = useLocale();
   const [selectedSkillIndex, setSelectedSkillIndex] = useState<number>(0);
 
   if (!data || data.length === 0) {
@@ -70,15 +72,15 @@ export default function SkillRadarChart({ data }: SkillRadarChartProps) {
           </div>
           <div>
             <h3 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white font-montserrat">
-              Pedagógiai Készség-Radar (Kompetencia Térkép)
+              {t('admin_stats.radar_title')}
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              6 dimenziós algoritmus-értési és gondolkodási készséghálózat
+              {t('admin_stats.radar_subtitle')}
             </p>
           </div>
         </div>
         <span className="hidden sm:inline-flex text-xs font-bold px-3 py-1 rounded-full bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-          Radar Diagram
+          {t('admin_stats.radar_badge')}
         </span>
       </div>
 
@@ -225,7 +227,9 @@ export default function SkillRadarChart({ data }: SkillRadarChartProps) {
                 <span>{selectedSkill.subject}</span>
               </h4>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-gray-400">Kohorsz:</span>
+                <span className="text-xs font-bold text-gray-400">
+                  {t('admin_stats.radar_cohort')}
+                </span>
                 <span className="text-base font-black text-purple-600 dark:text-purple-400">
                   {selectedSkill.studentScore}%
                 </span>
@@ -240,7 +244,7 @@ export default function SkillRadarChart({ data }: SkillRadarChartProps) {
             <div className="space-y-2 pt-2 border-t border-gray-200 dark:border-white/10 text-xs font-bold">
               <div>
                 <div className="flex justify-between text-gray-600 dark:text-gray-300 mb-1">
-                  <span>Tanulói csoport eredmény:</span>
+                  <span>{t('admin_stats.radar_student_result')}</span>
                   <span className="text-purple-600 dark:text-purple-400 font-black">
                     {selectedSkill.studentScore}%
                   </span>
@@ -255,7 +259,7 @@ export default function SkillRadarChart({ data }: SkillRadarChartProps) {
 
               <div>
                 <div className="flex justify-between text-gray-500 dark:text-gray-400 mb-1">
-                  <span>Célzott Elvárási Benchmark:</span>
+                  <span>{t('admin_stats.radar_target_benchmark')}</span>
                   <span className="text-gray-400">{selectedSkill.benchmarkScore}%</span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-gray-200 dark:bg-white/10 overflow-hidden">
@@ -270,10 +274,7 @@ export default function SkillRadarChart({ data }: SkillRadarChartProps) {
 
           <div className="p-3.5 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-xs text-purple-700 dark:text-purple-300 flex items-center gap-2 font-medium">
             <Info className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-            <span>
-              A készségek 80% feletti értéke biztos invariáns-értést és önálló hibamentes
-              kódrekonstrukciót jelez.
-            </span>
+            <span>{t('admin_stats.radar_info_banner')}</span>
           </div>
         </div>
       </div>

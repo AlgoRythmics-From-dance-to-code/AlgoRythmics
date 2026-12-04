@@ -67,7 +67,7 @@ export default function AlgorithmCard({
             {t(`algorithm_card.difficulty.${algorithm.difficulty.toLowerCase()}`)}
           </div>
           <div className="min-w-[95px] text-center capitalize font-montserrat font-bold text-[10px] text-[#269984]/80 dark:text-[#269984]/60 border border-[#269984]/20 bg-white/5 dark:bg-black/5 px-2 py-1 rounded-lg backdrop-blur-sm">
-            {t(`algorithms.categories.${algorithm.category}`).split(' ')[0]}
+            {t(`algorithms.category_badges.${algorithm.category}`)}
           </div>
         </div>
 

@@ -44,7 +44,7 @@ import {
   Award,
   Zap,
 } from 'lucide-react';
-import { ROUTES, ROLES } from '../../../lib/constants';
+import { ROUTES, ROLES, ALGORITHMS } from '../../../lib/constants';
 import { lexicalToMarkdown } from '@/lib/courses/lexicalConverter';
 
 type SupportedLang = 'hu' | 'en' | 'ro';
@@ -239,8 +239,15 @@ export function ensureLocalized(val: unknown, defaultText = ''): LocalizedTextOb
   return { hu: s, en: s, ro: s };
 }
 
-function getLocalizedHu(val: unknown): string {
-  return getLocalizedStr(val, 'hu');
+function getLocalizedAny(val: unknown, preferredLang: SupportedLang = 'hu'): string {
+  const preferred = getLocalizedStr(val, preferredLang);
+  if (preferred.trim()) return preferred;
+  return (
+    getLocalizedStr(val, 'hu').trim() ||
+    getLocalizedStr(val, 'en').trim() ||
+    getLocalizedStr(val, 'ro').trim() ||
+    ''
+  );
 }
 
 function generateSlug(text: string) {
@@ -267,7 +274,12 @@ function getViewBadge(sourceView: string) {
     case 'info':
       return { label: 'Elmélet', icon: '📖', color: 'cyan' };
     case 'video':
+    case 'video-custom':
       return { label: 'Videó', icon: '🎬', color: 'red' };
+    case 'create':
+      return { label: 'Kódírás (Create)', icon: '⌨️', color: 'teal' };
+    case 'final-challenge':
+      return { label: 'Záró kihívás', icon: '🏆', color: 'amber' };
     case 'control':
     case 'alive':
     case 'animation':
@@ -283,13 +295,10 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
   const { locale } = useLocale();
   const teacherLang: SupportedLang = (locale as SupportedLang) || 'hu';
 
-  const [activeTab, setActiveTab] = useState<'my_courses' | 'community' | 'course_editor'>(
-    'my_courses',
-  );
+  const [activeTab, setActiveTab] = useState<'my_courses' | 'course_editor'>('my_courses');
   const [editorStep, setEditorStep] = useState<'basics' | 'phases' | 'mascot'>('basics');
   const [loading, setLoading] = useState(true);
   const [myCourses, setMyCourses] = useState<CourseItem[]>([]);
-  const [communityCourses, setCommunityCourses] = useState<CourseItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState<string>('all');
 
@@ -392,7 +401,6 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       }
       const data = await res.json();
       setMyCourses(data.myCourses || []);
-      setCommunityCourses(data.communityCourses || []);
     } catch (err) {
       toast.error('Hiba történt a kurzusok betöltésekor.', {
         description: err instanceof Error ? err.message : String(err),
@@ -428,7 +436,7 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
     return myCourses.reduce((acc, c) => acc + (c.completedCount || 0), 0);
   }, [myCourses]);
 
-  // Filtered lists
+  // Filtered list
   const filteredMyCourses = useMemo(() => {
     return myCourses.filter((c) => {
       const matchSearch =
@@ -438,17 +446,6 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       return matchSearch && matchDiff;
     });
   }, [myCourses, searchQuery, difficultyFilter]);
-
-  const filteredCommunityCourses = useMemo(() => {
-    return communityCourses.filter((c) => {
-      const matchSearch =
-        c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.summary.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.instructorName.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchDiff = difficultyFilter === 'all' || c.difficulty === difficultyFilter;
-      return matchSearch && matchDiff;
-    });
-  }, [communityCourses, searchQuery, difficultyFilter]);
 
   // Actions
   const handleToggleVisibility = async (course: CourseItem) => {
@@ -466,27 +463,11 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       );
       toast.success(
         newVisibility === 'public'
-          ? 'Kurzus publikálva! Más tanárok mostantól láthatják a közösségi tárban.'
+          ? 'Kurzus publikálva! Mostantól látható a diákok számára a kurzusok között.'
           : 'Kurzus elrejtve. Mostantól csak a te saját kurzusaid között érhető el.',
       );
     } catch {
       toast.error('Hiba történt a láthatóság módosításakor.');
-    }
-  };
-
-  const handleCloneCourse = async (course: CourseItem) => {
-    const toastId = toast.loading(`"${course.title}" klónozása folyamatban...`);
-    try {
-      const res = await fetch(`/api/studio/courses/${course.id}/clone`, {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error('Nem sikerült leklónozni a kurzust.');
-
-      await fetchCourses();
-      toast.success('Kurzus sikeresen átmásolva a saját kurzusaid közé!', { id: toastId });
-      setActiveTab('my_courses');
-    } catch {
-      toast.error('Klónozási hiba történt.', { id: toastId });
     }
   };
 
@@ -764,7 +745,10 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
               options: (q.options || []).map((opt: any) => ({
                 option: ensureLocalized(typeof opt === 'object' && opt?.option ? opt.option : opt),
               })),
-              correctIndex: q.correctIndex || 0,
+              correctIndex: Math.min(
+                Math.max(0, Number(q.correctIndex) || 0),
+                Math.max(0, (q.options || []).length - 1),
+              ),
               explanation: ensureLocalized(q.explanation),
             })),
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -997,14 +981,15 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
     setIsGeneratingMascot(true);
     const toastId = toast.loading('🤖 Kabala üzenetek generálása a kurzus témájához...');
     try {
-      const topic = getLocalizedStr(courseForm.title, 'hu') || 'Programozás és Algoritmusok';
+      const topic =
+        getLocalizedAny(courseForm.title, activeEditorLang) || 'Programozás és Algoritmusok';
       const res = await fetch('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'mascot',
           topic,
-          mascotName: getLocalizedStr(courseForm.mascot.name, 'hu') || 'Bubi',
+          mascotName: getLocalizedAny(courseForm.mascot.name, activeEditorLang) || 'Bubi',
         }),
       });
       if (!res.ok) throw new Error('Kabala generálása sikertelen');
@@ -1047,378 +1032,360 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
     updatePhase(phaseIdx, { infoContent: newInfoObj });
   };
 
-  // Auto-translate all Hungarian texts to English and Romanian
+  // Auto-translate all texts in the active editor language to the other two languages
   const handleAutoTranslateAll = async () => {
-    const itemsToTranslate: Array<{ key: string; hu: string; context?: string }> = [];
+    const sourceLang = activeEditorLang;
+    const readLang = (val: unknown): string => {
+      if (val === null || val === undefined) return '';
+      if (typeof val === 'string') return val;
+      if (typeof val === 'object' && !Array.isArray(val)) {
+        const s = (val as Record<string, unknown>)[sourceLang];
+        return typeof s === 'string' ? s : '';
+      }
+      return '';
+    };
 
-    if (courseForm.title.hu)
+    const itemsToTranslate: Array<{ key: string; text: string; context?: string }> = [];
+
+    const courseTitle = readLang(courseForm.title);
+    if (courseTitle.trim())
       itemsToTranslate.push({
         key: 'course.title',
-        hu: courseForm.title.hu,
+        text: courseTitle,
         context: 'Course title',
       });
-    if (courseForm.summary.hu)
+    const courseSummary = readLang(courseForm.summary);
+    if (courseSummary.trim())
       itemsToTranslate.push({
         key: 'course.summary',
-        hu: courseForm.summary.hu,
+        text: courseSummary,
         context: 'Course summary',
       });
-    if (courseForm.heroTagline.hu)
+    const heroTagline = readLang(courseForm.heroTagline);
+    if (heroTagline.trim())
       itemsToTranslate.push({
         key: 'course.heroTagline',
-        hu: courseForm.heroTagline.hu,
+        text: heroTagline,
         context: 'Hero tagline',
       });
 
-    if (courseForm.mascot.name.hu)
+    const mascotName = readLang(courseForm.mascot.name);
+    if (mascotName.trim())
       itemsToTranslate.push({
         key: 'mascot.name',
-        hu: courseForm.mascot.name.hu,
+        text: mascotName,
         context: 'Mascot name',
       });
-    if (courseForm.mascot.summonLabel.hu)
+    const mascotSummon = readLang(courseForm.mascot.summonLabel);
+    if (mascotSummon.trim())
       itemsToTranslate.push({
         key: 'mascot.summonLabel',
-        hu: courseForm.mascot.summonLabel.hu,
+        text: mascotSummon,
         context: 'Mascot summon button label',
       });
-    if (courseForm.mascot.idlePrompt.hu)
+    const mascotIdle = readLang(courseForm.mascot.idlePrompt);
+    if (mascotIdle.trim())
       itemsToTranslate.push({
         key: 'mascot.idlePrompt',
-        hu: courseForm.mascot.idlePrompt.hu,
+        text: mascotIdle,
         context: 'Mascot idle prompt',
       });
-    if (courseForm.mascot.mistakePrompt.hu)
+    const mascotMistake = readLang(courseForm.mascot.mistakePrompt);
+    if (mascotMistake.trim())
       itemsToTranslate.push({
         key: 'mascot.mistakePrompt',
-        hu: courseForm.mascot.mistakePrompt.hu,
+        text: mascotMistake,
         context: 'Mascot mistake prompt',
       });
 
     courseForm.mascot.welcomeMessages.forEach((msg, idx) => {
-      if (msg.text.hu)
+      const txt = readLang(msg.text);
+      if (txt.trim())
         itemsToTranslate.push({
           key: `mascot.welcome.${idx}`,
-          hu: msg.text.hu,
+          text: txt,
           context: 'Mascot welcome message',
         });
     });
     courseForm.mascot.overconfidentMessages.forEach((msg, idx) => {
-      if (msg.text.hu)
+      const txt = readLang(msg.text);
+      if (txt.trim())
         itemsToTranslate.push({
           key: `mascot.overconfident.${idx}`,
-          hu: msg.text.hu,
+          text: txt,
           context: 'Mascot overconfident message',
         });
     });
     courseForm.mascot.streakMessages.forEach((msg, idx) => {
-      if (msg.text.hu)
+      const txt = readLang(msg.text);
+      if (txt.trim())
         itemsToTranslate.push({
           key: `mascot.streak.${idx}`,
-          hu: msg.text.hu,
+          text: txt,
           context: 'Mascot streak celebration message',
         });
     });
 
     phasesList.forEach((phase, pIdx) => {
-      const pTitle = getLocalizedStr(phase.title, 'hu');
-      const pSummary = getLocalizedStr(phase.summary, 'hu');
-      const pHint = getLocalizedStr(phase.hintCopy, 'hu');
-      const pMascotLine = getLocalizedStr(phase.mascotLine, 'hu');
-      const pMascotMistake = getLocalizedStr(phase.mascotMistakeLine, 'hu');
-      const pIdleHelp = getLocalizedStr(phase.idleHelp, 'hu');
-      const pInfo = getLocalizedStr(phase.infoContent, 'hu');
-      const pGap = getLocalizedStr(phase.gapFillContent, 'hu');
+      const pTitle = readLang(phase.title);
+      const pSummary = readLang(phase.summary);
+      const pHint = readLang(phase.hintCopy);
+      const pMascotLine = readLang(phase.mascotLine);
+      const pMascotMistake = readLang(phase.mascotMistakeLine);
+      const pIdleHelp = readLang(phase.idleHelp);
+      const pInfo = readLang(phase.infoContent);
+      const pGap = readLang(phase.gapFillContent);
 
-      if (pTitle)
-        itemsToTranslate.push({ key: `phase.${pIdx}.title`, hu: pTitle, context: 'Phase title' });
-      if (pSummary)
+      if (pTitle.trim())
+        itemsToTranslate.push({ key: `phase.${pIdx}.title`, text: pTitle, context: 'Phase title' });
+      if (pSummary.trim())
         itemsToTranslate.push({
           key: `phase.${pIdx}.summary`,
-          hu: pSummary,
+          text: pSummary,
           context: 'Phase description',
         });
-      if (pHint)
-        itemsToTranslate.push({ key: `phase.${pIdx}.hintCopy`, hu: pHint, context: 'Mascot hint' });
-      if (pMascotLine)
+      if (pHint.trim())
+        itemsToTranslate.push({
+          key: `phase.${pIdx}.hintCopy`,
+          text: pHint,
+          context: 'Mascot hint',
+        });
+      if (pMascotLine.trim())
         itemsToTranslate.push({
           key: `phase.${pIdx}.mascotLine`,
-          hu: pMascotLine,
+          text: pMascotLine,
           context: 'Mascot cheering line',
         });
-      if (pMascotMistake)
+      if (pMascotMistake.trim())
         itemsToTranslate.push({
           key: `phase.${pIdx}.mascotMistakeLine`,
-          hu: pMascotMistake,
+          text: pMascotMistake,
           context: 'Mascot mistake line',
         });
-      if (pIdleHelp)
+      if (pIdleHelp.trim())
         itemsToTranslate.push({
           key: `phase.${pIdx}.idleHelp`,
-          hu: pIdleHelp,
+          text: pIdleHelp,
           context: 'Mascot idle help',
         });
-      if (pInfo)
+      if (pInfo.trim())
         itemsToTranslate.push({
           key: `phase.${pIdx}.infoContent`,
-          hu: pInfo,
+          text: pInfo,
           context: 'Educational markdown content',
         });
-      if (pGap)
+      if (pGap.trim())
         itemsToTranslate.push({
           key: `phase.${pIdx}.gapFillContent`,
-          hu: pGap,
+          text: pGap,
           context: 'Gap fill sentence',
         });
 
       (phase.quiz || []).forEach((q, qIdx) => {
-        const qText = getLocalizedStr(q.question, 'hu');
-        const qExp = getLocalizedStr(q.explanation, 'hu');
-        if (qText)
+        const qText = readLang(q.question);
+        const qExp = readLang(q.explanation);
+        if (qText.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.quiz.${qIdx}.question`,
-            hu: qText,
+            text: qText,
             context: 'Quiz question',
           });
-        if (qExp)
+        if (qExp.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.quiz.${qIdx}.explanation`,
-            hu: qExp,
+            text: qExp,
             context: 'Quiz explanation',
           });
         q.options.forEach((opt, oIdx) => {
-          const optText = getLocalizedStr(opt.option, 'hu');
-          if (optText)
+          const optText = readLang(opt.option);
+          if (optText.trim())
             itemsToTranslate.push({
               key: `phase.${pIdx}.quiz.${qIdx}.opt.${oIdx}`,
-              hu: optText,
+              text: optText,
               context: 'Quiz option',
             });
         });
       });
 
       (phase.matching || []).forEach((m, mIdx) => {
-        const left = getLocalizedStr(m.left, 'hu');
-        const right = getLocalizedStr(m.right, 'hu');
-        if (left)
+        const left = readLang(m.left);
+        const right = readLang(m.right);
+        if (left.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.match.${mIdx}.left`,
-            hu: left,
+            text: left,
             context: 'Matching term',
           });
-        if (right)
+        if (right.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.match.${mIdx}.right`,
-            hu: right,
+            text: right,
             context: 'Matching definition',
           });
       });
 
       (phase.ordering || []).forEach((o, oIdx) => {
-        const txt = getLocalizedStr(o.text, 'hu');
-        if (txt)
+        const txt = readLang(o.text);
+        if (txt.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.order.${oIdx}`,
-            hu: txt,
+            text: txt,
             context: 'Ordering step',
           });
       });
 
       (phase.gapFillSolutions || []).forEach((s, sIdx) => {
-        const sol = getLocalizedStr(s.solution, 'hu');
-        if (sol)
+        const sol = readLang(s.solution);
+        if (sol.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.gapSol.${sIdx}`,
-            hu: sol,
+            text: sol,
             context: 'Gap solution',
           });
       });
 
       (phase.gapFillDecoys || []).forEach((d, dIdx) => {
-        const dec = getLocalizedStr(d.decoy, 'hu');
-        if (dec)
+        const dec = readLang(d.decoy);
+        if (dec.trim())
           itemsToTranslate.push({
             key: `phase.${pIdx}.gapDecoy.${dIdx}`,
-            hu: dec,
+            text: dec,
             context: 'Gap decoy',
           });
       });
     });
 
     if (itemsToTranslate.length === 0) {
-      toast.info('Nincs lefordítandó magyar szöveg.');
+      toast.info(`Nincs lefordítandó ${sourceLang.toUpperCase()} nyelvű szöveg.`);
       return;
     }
 
+    const targetLabels =
+      sourceLang === 'hu'
+        ? 'angolra és románra'
+        : sourceLang === 'en'
+          ? 'magyarra és románra'
+          : 'magyarra és angolra';
+
     setIsTranslatingAll(true);
     const toastId = toast.loading(
-      `✨ ${itemsToTranslate.length} mező fordítása angolra és románra...`,
+      `✨ ${itemsToTranslate.length} mező fordítása (${sourceLang.toUpperCase()} → ${targetLabels})...`,
     );
     try {
       const res = await fetch('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: itemsToTranslate }),
+        body: JSON.stringify({ sourceLang, items: itemsToTranslate }),
       });
       if (!res.ok) throw new Error('A fordítás nem sikerült.');
       const data = await res.json();
-      const map = new Map<string, { en: string; ro: string }>();
-      (data.translations || []).forEach((t: { key: string; en: string; ro: string }) => {
-        map.set(t.key, { en: t.en, ro: t.ro });
-      });
+      const map = new Map<string, { hu?: string; en?: string; ro?: string }>();
+      (data.translations || []).forEach(
+        (tr: { key: string; hu?: string; en?: string; ro?: string }) => {
+          map.set(tr.key, { hu: tr.hu, en: tr.en, ro: tr.ro });
+        },
+      );
 
-      // Apply translations to courseForm
-      setCourseForm((prev) => {
-        const cTitle = map.get('course.title');
-        const cSummary = map.get('course.summary');
-        const cTagline = map.get('course.heroTagline');
-        const mName = map.get('mascot.name');
-        const mSummon = map.get('mascot.summonLabel');
-        const mIdle = map.get('mascot.idlePrompt');
-        const mMistake = map.get('mascot.mistakePrompt');
+      const mergeTranslated = (existing: unknown, key: string): LocalizedTextObj => {
+        const prevObj =
+          typeof existing === 'object' && existing !== null && !Array.isArray(existing)
+            ? (existing as Record<string, unknown>)
+            : {};
+        const currentSourceText = readLang(existing);
+        const tr = map.get(key);
+        const getPrev = (l: SupportedLang) =>
+          typeof prevObj[l] === 'string' ? (prevObj[l] as string) : '';
+
+        if (!tr) {
+          return {
+            hu: getPrev('hu'),
+            en: getPrev('en'),
+            ro: getPrev('ro'),
+          };
+        }
 
         return {
-          ...prev,
-          title: cTitle ? { hu: prev.title.hu, en: cTitle.en, ro: cTitle.ro } : prev.title,
-          summary: cSummary
-            ? { hu: prev.summary.hu, en: cSummary.en, ro: cSummary.ro }
-            : prev.summary,
-          heroTagline: cTagline
-            ? { hu: prev.heroTagline.hu, en: cTagline.en, ro: cTagline.ro }
-            : prev.heroTagline,
-          mascot: {
-            ...prev.mascot,
-            name: mName
-              ? { hu: prev.mascot.name.hu, en: mName.en, ro: mName.ro }
-              : prev.mascot.name,
-            summonLabel: mSummon
-              ? { hu: prev.mascot.summonLabel.hu, en: mSummon.en, ro: mSummon.ro }
-              : prev.mascot.summonLabel,
-            idlePrompt: mIdle
-              ? { hu: prev.mascot.idlePrompt.hu, en: mIdle.en, ro: mIdle.ro }
-              : prev.mascot.idlePrompt,
-            mistakePrompt: mMistake
-              ? { hu: prev.mascot.mistakePrompt.hu, en: mMistake.en, ro: mMistake.ro }
-              : prev.mascot.mistakePrompt,
-            welcomeMessages: prev.mascot.welcomeMessages.map((msg, idx) => {
-              const tr = map.get(`mascot.welcome.${idx}`);
-              return tr ? { text: { hu: msg.text.hu, en: tr.en, ro: tr.ro } } : msg;
-            }),
-            overconfidentMessages: prev.mascot.overconfidentMessages.map((msg, idx) => {
-              const tr = map.get(`mascot.overconfident.${idx}`);
-              return tr ? { text: { hu: msg.text.hu, en: tr.en, ro: tr.ro } } : msg;
-            }),
-            streakMessages: prev.mascot.streakMessages.map((msg, idx) => {
-              const tr = map.get(`mascot.streak.${idx}`);
-              return tr ? { text: { hu: msg.text.hu, en: tr.en, ro: tr.ro } } : msg;
-            }),
-          },
+          hu: sourceLang === 'hu' ? currentSourceText : (tr.hu ?? getPrev('hu')),
+          en: sourceLang === 'en' ? currentSourceText : (tr.en ?? getPrev('en')),
+          ro: sourceLang === 'ro' ? currentSourceText : (tr.ro ?? getPrev('ro')),
         };
-      });
+      };
+
+      // Apply translations to courseForm
+      setCourseForm((prev) => ({
+        ...prev,
+        title: mergeTranslated(prev.title, 'course.title'),
+        summary: mergeTranslated(prev.summary, 'course.summary'),
+        heroTagline: mergeTranslated(prev.heroTagline, 'course.heroTagline'),
+        mascot: {
+          ...prev.mascot,
+          name: mergeTranslated(prev.mascot.name, 'mascot.name'),
+          summonLabel: mergeTranslated(prev.mascot.summonLabel, 'mascot.summonLabel'),
+          idlePrompt: mergeTranslated(prev.mascot.idlePrompt, 'mascot.idlePrompt'),
+          mistakePrompt: mergeTranslated(prev.mascot.mistakePrompt, 'mascot.mistakePrompt'),
+          welcomeMessages: prev.mascot.welcomeMessages.map((msg, idx) => ({
+            text: mergeTranslated(msg.text, `mascot.welcome.${idx}`),
+          })),
+          overconfidentMessages: prev.mascot.overconfidentMessages.map((msg, idx) => ({
+            text: mergeTranslated(msg.text, `mascot.overconfident.${idx}`),
+          })),
+          streakMessages: prev.mascot.streakMessages.map((msg, idx) => ({
+            text: mergeTranslated(msg.text, `mascot.streak.${idx}`),
+          })),
+        },
+      }));
 
       // Apply translations to phasesList
       setPhasesList((prev) =>
-        prev.map((phase, pIdx) => {
-          const pTitle = map.get(`phase.${pIdx}.title`);
-          const pSummary = map.get(`phase.${pIdx}.summary`);
-          const pHint = map.get(`phase.${pIdx}.hintCopy`);
-          const pMascotLine = map.get(`phase.${pIdx}.mascotLine`);
-          const pMascotMistake = map.get(`phase.${pIdx}.mascotMistakeLine`);
-          const pIdleHelp = map.get(`phase.${pIdx}.idleHelp`);
-          const pInfo = map.get(`phase.${pIdx}.infoContent`);
-          const pGap = map.get(`phase.${pIdx}.gapFillContent`);
-
-          const updatedPhase: PhaseDraft = {
-            ...phase,
-            title: pTitle
-              ? { hu: getLocalizedStr(phase.title, 'hu'), en: pTitle.en, ro: pTitle.ro }
-              : phase.title,
-            summary: pSummary
-              ? { hu: getLocalizedStr(phase.summary, 'hu'), en: pSummary.en, ro: pSummary.ro }
-              : phase.summary,
-            hintCopy: pHint
-              ? { hu: getLocalizedStr(phase.hintCopy, 'hu'), en: pHint.en, ro: pHint.ro }
-              : phase.hintCopy,
-            mascotLine: pMascotLine
-              ? {
-                  hu: getLocalizedStr(phase.mascotLine, 'hu'),
-                  en: pMascotLine.en,
-                  ro: pMascotLine.ro,
-                }
-              : phase.mascotLine,
-            mascotMistakeLine: pMascotMistake
-              ? {
-                  hu: getLocalizedStr(phase.mascotMistakeLine, 'hu'),
-                  en: pMascotMistake.en,
-                  ro: pMascotMistake.ro,
-                }
-              : phase.mascotMistakeLine,
-            idleHelp: pIdleHelp
-              ? { hu: getLocalizedStr(phase.idleHelp, 'hu'), en: pIdleHelp.en, ro: pIdleHelp.ro }
-              : phase.idleHelp,
-            infoContent: pInfo
-              ? { hu: getLocalizedStr(phase.infoContent, 'hu'), en: pInfo.en, ro: pInfo.ro }
-              : phase.infoContent,
-            gapFillContent: pGap
-              ? { hu: getLocalizedStr(phase.gapFillContent, 'hu'), en: pGap.en, ro: pGap.ro }
-              : phase.gapFillContent,
-            quiz: (phase.quiz || []).map((q, qIdx) => {
-              const qText = map.get(`phase.${pIdx}.quiz.${qIdx}.question`);
-              const qExp = map.get(`phase.${pIdx}.quiz.${qIdx}.explanation`);
-              return {
-                ...q,
-                question: qText
-                  ? { hu: getLocalizedStr(q.question, 'hu'), en: qText.en, ro: qText.ro }
-                  : q.question,
-                explanation: qExp
-                  ? { hu: getLocalizedStr(q.explanation, 'hu'), en: qExp.en, ro: qExp.ro }
-                  : q.explanation,
-                options: q.options.map((opt, oIdx) => {
-                  const oTr = map.get(`phase.${pIdx}.quiz.${qIdx}.opt.${oIdx}`);
-                  return oTr
-                    ? { option: { hu: getLocalizedStr(opt.option, 'hu'), en: oTr.en, ro: oTr.ro } }
-                    : opt;
-                }),
-              };
-            }),
-            matching: (phase.matching || []).map((m, mIdx) => {
-              const lTr = map.get(`phase.${pIdx}.match.${mIdx}.left`);
-              const rTr = map.get(`phase.${pIdx}.match.${mIdx}.right`);
-              return {
-                left: lTr ? { hu: getLocalizedStr(m.left, 'hu'), en: lTr.en, ro: lTr.ro } : m.left,
-                right: rTr
-                  ? { hu: getLocalizedStr(m.right, 'hu'), en: rTr.en, ro: rTr.ro }
-                  : m.right,
-              };
-            }),
-            ordering: (phase.ordering || []).map((o, oIdx) => {
-              const oTr = map.get(`phase.${pIdx}.order.${oIdx}`);
-              return {
-                text: oTr ? { hu: getLocalizedStr(o.text, 'hu'), en: oTr.en, ro: oTr.ro } : o.text,
-              };
-            }),
-            gapFillSolutions: (phase.gapFillSolutions || []).map((s, sIdx) => {
-              const sTr = map.get(`phase.${pIdx}.gapSol.${sIdx}`);
-              return {
-                solution: sTr
-                  ? { hu: getLocalizedStr(s.solution, 'hu'), en: sTr.en, ro: sTr.ro }
-                  : s.solution,
-              };
-            }),
-            gapFillDecoys: (phase.gapFillDecoys || []).map((d, dIdx) => {
-              const dTr = map.get(`phase.${pIdx}.gapDecoy.${dIdx}`);
-              return {
-                decoy: dTr
-                  ? { hu: getLocalizedStr(d.decoy, 'hu'), en: dTr.en, ro: dTr.ro }
-                  : d.decoy,
-              };
-            }),
-          };
-          return updatedPhase;
-        }),
+        prev.map((phase, pIdx) => ({
+          ...phase,
+          title: mergeTranslated(phase.title, `phase.${pIdx}.title`),
+          summary: mergeTranslated(phase.summary, `phase.${pIdx}.summary`),
+          hintCopy: phase.hintCopy
+            ? mergeTranslated(phase.hintCopy, `phase.${pIdx}.hintCopy`)
+            : phase.hintCopy,
+          mascotLine: phase.mascotLine
+            ? mergeTranslated(phase.mascotLine, `phase.${pIdx}.mascotLine`)
+            : phase.mascotLine,
+          mascotMistakeLine: phase.mascotMistakeLine
+            ? mergeTranslated(phase.mascotMistakeLine, `phase.${pIdx}.mascotMistakeLine`)
+            : phase.mascotMistakeLine,
+          idleHelp: phase.idleHelp
+            ? mergeTranslated(phase.idleHelp, `phase.${pIdx}.idleHelp`)
+            : phase.idleHelp,
+          infoContent: phase.infoContent
+            ? mergeTranslated(phase.infoContent, `phase.${pIdx}.infoContent`)
+            : phase.infoContent,
+          gapFillContent: phase.gapFillContent
+            ? mergeTranslated(phase.gapFillContent, `phase.${pIdx}.gapFillContent`)
+            : phase.gapFillContent,
+          quiz: (phase.quiz || []).map((q, qIdx) => ({
+            ...q,
+            question: mergeTranslated(q.question, `phase.${pIdx}.quiz.${qIdx}.question`),
+            explanation: q.explanation
+              ? mergeTranslated(q.explanation, `phase.${pIdx}.quiz.${qIdx}.explanation`)
+              : q.explanation,
+            options: q.options.map((opt, oIdx) => ({
+              option: mergeTranslated(opt.option, `phase.${pIdx}.quiz.${qIdx}.opt.${oIdx}`),
+            })),
+          })),
+          matching: (phase.matching || []).map((m, mIdx) => ({
+            left: mergeTranslated(m.left, `phase.${pIdx}.match.${mIdx}.left`),
+            right: mergeTranslated(m.right, `phase.${pIdx}.match.${mIdx}.right`),
+          })),
+          ordering: (phase.ordering || []).map((o, oIdx) => ({
+            text: mergeTranslated(o.text, `phase.${pIdx}.order.${oIdx}`),
+          })),
+          gapFillSolutions: (phase.gapFillSolutions || []).map((s, sIdx) => ({
+            solution: mergeTranslated(s.solution, `phase.${pIdx}.gapSol.${sIdx}`),
+          })),
+          gapFillDecoys: (phase.gapFillDecoys || []).map((d, dIdx) => ({
+            decoy: mergeTranslated(d.decoy, `phase.${pIdx}.gapDecoy.${dIdx}`),
+          })),
+        })),
       );
 
-      toast.success(`✨ ${map.size} szöveg sikeresen lefordítva angolra és románra!`, {
+      toast.success(`✨ ${map.size} szöveg sikeresen lefordítva (${targetLabels})!`, {
         id: toastId,
       });
     } catch {
@@ -1557,7 +1524,12 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
               return q;
             }
             const updatedOpts = q.options.filter((_, oIdx) => oIdx !== optIdx);
-            const newCorrect = q.correctIndex >= updatedOpts.length ? 0 : q.correctIndex;
+            const newCorrect =
+              optIdx < q.correctIndex
+                ? q.correctIndex - 1
+                : optIdx === q.correctIndex || q.correctIndex >= updatedOpts.length
+                  ? 0
+                  : q.correctIndex;
             return { ...q, options: updatedOpts, correctIndex: newCorrect };
           }),
         };
@@ -1683,6 +1655,18 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       },
     };
 
+    const defaultAlgoId =
+      phasesList.find((p) => p.sourceAlgorithmId && p.sourceAlgorithmId !== 'general')
+        ?.sourceAlgorithmId || 'bubble-sort';
+    const isAlgoInteractiveView = [
+      'video',
+      'control',
+      'animation',
+      'create',
+      'alive',
+      'final-challenge',
+    ].includes(sourceView);
+
     const newPhase: PhaseDraft = {
       phaseId: `phase-${nextNumber}-${Date.now().toString(36)}`,
       title: typeTitles[sourceView] || {
@@ -1691,7 +1675,7 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
         ro: `${nextNumber}. Pas nou`,
       },
       sourceView,
-      sourceAlgorithmId: 'general',
+      sourceAlgorithmId: isAlgoInteractiveView ? defaultAlgoId : 'general',
       summary: {
         hu: 'Rövid leírás a lépés céljáról...',
         en: 'Brief description of the step goal...',
@@ -1699,11 +1683,14 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       },
       maxPoints: sourceView === 'info' || sourceView === 'video' ? 10 : 20,
       askConfidence: sourceView !== 'info' && sourceView !== 'video',
-      infoContent: {
-        hu: '## Új tananyag fejezet\n\nÍrd ide a magyarázatot...',
-        en: '## New topic chapter\n\nWrite explanation here...',
-        ro: '## Capitol nou de învățare\n\nScrie explicația aici...',
-      },
+      infoContent:
+        sourceView === 'info'
+          ? {
+              hu: '## Új tananyag fejezet\n\nÍrd ide a magyarázatot...',
+              en: '## New topic chapter\n\nWrite explanation here...',
+              ro: '## Capitol nou de învățare\n\nScrie explicația aici...',
+            }
+          : undefined,
       quiz:
         sourceView === 'quiz'
           ? [
@@ -2451,6 +2438,17 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       return;
     }
 
+    const emptyCustomVideoIdx = phasesList.findIndex(
+      (p) => p.sourceView === 'video-custom' && !String(p.customVideoId || '').trim(),
+    );
+    if (emptyCustomVideoIdx !== -1) {
+      toast.error(
+        `A(z) ${emptyCustomVideoIdx + 1}. lépés (Egyéni YouTube videó) kötelezően igényel egy videó URL-t vagy YouTube azonosítót!`,
+      );
+      setExpandedPhaseIdx(emptyCustomVideoIdx);
+      return;
+    }
+
     setSavingCourse(true);
     try {
       const primaryLang = filledLangs[0] || activeEditorLang;
@@ -2535,7 +2533,7 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
     const p = phasesList[idx];
     setPhaseAiIsNew(false);
     setPhaseAiTargetIdx(idx);
-    setPhaseAiTopic(getLocalizedHu(p?.title) || '');
+    setPhaseAiTopic(getLocalizedAny(p?.title, activeEditorLang) || '');
     setPhaseAiView(p?.sourceView || 'quiz');
     setPhaseAiCustomPrompt('');
     setPhaseAiModalOpen(true);
@@ -2543,8 +2541,8 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
 
   const handleGenerateSinglePhase = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveTopic =
-      phaseAiTopic.trim() || getLocalizedHu(courseForm.title).trim() || 'Új témakör';
+    const courseTitleAny = getLocalizedAny(courseForm.title, activeEditorLang);
+    const effectiveTopic = phaseAiTopic.trim() || courseTitleAny || 'Új témakör';
     const targetIdx = phaseAiTargetIdx !== null ? phaseAiTargetIdx : phasesList.length;
 
     setIsPhaseAiGenerating(true);
@@ -2558,11 +2556,14 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
           phaseAiTopic.trim() ||
           (phaseAiIsNew
             ? `${targetIdx + 1}. Új Lépés`
-            : getLocalizedHu(existingPhase?.title) || 'Új Lépés'),
+            : getLocalizedAny(existingPhase?.title, activeEditorLang) || 'Új Lépés'),
         sourceView: phaseAiView,
         sourceAlgorithmId: existingPhase?.sourceAlgorithmId || 'general',
+        maxPoints: existingPhase?.maxPoints,
         summary:
-          phaseAiTopic.trim() || getLocalizedHu(existingPhase?.summary) || 'Gyakorlati feladat',
+          phaseAiTopic.trim() ||
+          getLocalizedAny(existingPhase?.summary, activeEditorLang) ||
+          'Gyakorlati feladat',
       };
 
       const res = await fetch('/api/ai/generate-course/phase', {
@@ -2570,15 +2571,15 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           courseContext: {
-            topic: getLocalizedHu(courseForm.title).trim() || effectiveTopic,
-            title: getLocalizedHu(courseForm.title).trim() || effectiveTopic,
+            topic: courseTitleAny || effectiveTopic,
+            title: courseTitleAny || effectiveTopic,
             difficulty: courseForm.difficulty,
             algorithmId: 'general',
           },
           phase: phaseDraftPayload,
           previousPhasesSummary: phasesList
             .filter((_, i) => i !== targetIdx)
-            .map((p) => getLocalizedHu(p.title)),
+            .map((p) => getLocalizedAny(p.title, activeEditorLang)),
           customInstruction: phaseAiCustomPrompt.trim() || undefined,
         }),
       });
@@ -2609,9 +2610,10 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
         phaseId: phaseDraftPayload.phaseId,
         title: ensureLocalized(gen.title, phaseDraftPayload.title),
         sourceView: phaseAiView,
-        sourceAlgorithmId: 'general',
+        sourceAlgorithmId: existingPhase?.sourceAlgorithmId || 'general',
         summary: ensureLocalized(gen.summary, phaseDraftPayload.summary),
         maxPoints: gen.maxPoints ?? existingPhase?.maxPoints ?? 10,
+        customVideoId: gen.customVideoId || existingPhase?.customVideoId || '',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         quiz: (gen.quiz || []).map((q: any) => ({
           question: ensureLocalized(q.question),
@@ -2619,7 +2621,10 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
           options: (q.options || []).map((opt: any) => ({
             option: ensureLocalized(typeof opt === 'object' && opt?.option ? opt.option : opt),
           })),
-          correctIndex: q.correctIndex || 0,
+          correctIndex: Math.min(
+            Math.max(0, Number(q.correctIndex) || 0),
+            Math.max(0, (q.options || []).length - 1),
+          ),
           explanation: ensureLocalized(q.explanation),
         })),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2638,16 +2643,39 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
         gapFillSolutions: (gen.gapFillSolutions || []).map((s: any) => ({
           solution: ensureLocalized(typeof s === 'object' && s?.solution ? s.solution : s),
         })),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        gapFillDecoys: (gen.gapFillDecoys || []).map((d: any) => ({
-          decoy: ensureLocalized(typeof d === 'object' && d?.decoy ? d.decoy : d),
-        })),
-        infoContent: infoContent || '',
+        gapFillDecoys: (() => {
+          if (Array.isArray(gen.gapFillDecoys) && gen.gapFillDecoys.length > 0) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            return gen.gapFillDecoys.map((d: any) => ({
+              decoy: ensureLocalized(typeof d === 'object' && d?.decoy ? d.decoy : d),
+            }));
+          }
+          const solKeys = new Set(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (gen.gapFillSolutions || []).map((s: any) => {
+              const loc = ensureLocalized(typeof s === 'object' && s?.solution ? s.solution : s);
+              return `${loc.hu.trim()}|${loc.en.trim()}|${loc.ro.trim()}`;
+            }),
+          );
+          return (
+            (gen.gapFillOptions || [])
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              .map((opt: any) =>
+                ensureLocalized(typeof opt === 'object' && opt?.option ? opt.option : opt),
+              )
+              .filter(
+                (loc: LocalizedTextObj) =>
+                  !solKeys.has(`${loc.hu.trim()}|${loc.en.trim()}|${loc.ro.trim()}`),
+              )
+              .map((decoy: LocalizedTextObj) => ({ decoy }))
+          );
+        })(),
+        infoContent: phaseAiView === 'info' ? infoContent || '' : undefined,
         hintCopy: ensureLocalized(gen.hintCopy),
         mascotLine: ensureLocalized(gen.mascotLine),
         mascotMistakeLine: ensureLocalized(gen.mascotMistakeLine),
         idleHelp: ensureLocalized(gen.idleHelp),
-        askConfidence: gen.askConfidence ?? true,
+        askConfidence: gen.askConfidence ?? existingPhase?.askConfidence ?? true,
       };
 
       if (phaseAiIsNew) {
@@ -2738,28 +2766,6 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                   }`}
                 >
                   {myCourses.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('community')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-                  activeTab === 'community'
-                    ? 'bg-[#269984] text-white shadow-md shadow-teal-700/20'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
-                }`}
-              >
-                <Globe className="w-4 h-4" />
-                <span>Közösségi Tár (Klónozható Sablonok)</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
-                    activeTab === 'community'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {communityCourses.length}
                 </span>
               </button>
             </div>
@@ -2944,100 +2950,6 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                       >
                         Szerkesztés
                         <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── TAB 2: KÖZÖSSÉGI TÁR ── */}
-        {activeTab === 'community' && (
-          <div className="mt-8">
-            {loading ? (
-              <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-                <RefreshCw className="w-8 h-8 animate-spin text-[#269984] mb-3" />
-                <p className="text-sm">Közösségi sablonok betöltése...</p>
-              </div>
-            ) : filteredCommunityCourses.length === 0 ? (
-              <div className="text-center py-20 px-6 rounded-3xl bg-white dark:bg-slate-900/40 border border-dashed border-slate-300 dark:border-white/10">
-                <Globe className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-4" />
-                <h3 className="text-lg font-bold text-slate-800 dark:text-white">
-                  Nincs találat a közösségi tárban
-                </h3>
-                <p className="text-sm text-slate-500 max-w-md mx-auto mt-1">
-                  Próbálj meg más keresőszót vagy szűrőt választani.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredCommunityCourses.map((course) => (
-                  <div
-                    key={course.id}
-                    className="group flex flex-col justify-between rounded-3xl bg-white dark:bg-slate-900/70 border border-slate-200/90 dark:border-white/10 p-6 shadow-sm hover:shadow-xl hover:border-teal-500/40 transition-all duration-200"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-4">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                            course.difficulty === 'Beginner'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : course.difficulty === 'Intermediate'
-                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                                : 'bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300'
-                          }`}
-                        >
-                          {course.difficulty === 'Beginner'
-                            ? 'Kezdő'
-                            : course.difficulty === 'Intermediate'
-                              ? 'Középhaladó'
-                              : 'Haladó'}
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
-                          <Users className="w-3.5 h-3.5 text-[#269984]" />
-                          {course.instructorName}
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-bold text-slate-900 dark:text-white group-hover:text-[#269984] transition-colors leading-snug">
-                        {course.title}
-                      </h3>
-                      <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 line-clamp-2 leading-relaxed">
-                        {course.summary || 'Nincs megadott összefoglaló.'}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 mt-5 pt-4 border-t border-slate-100 dark:border-white/5">
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Layers className="w-4 h-4 text-teal-600" />
-                          {course.phasesCount} Fázis
-                        </span>
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Clock className="w-4 h-4 text-teal-600" />
-                          {course.estimatedMinutes} perc
-                        </span>
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Users className="w-4 h-4 text-blue-500" />
-                          {course.enrolledCount} diák
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 mt-6 pt-4 border-t border-slate-100 dark:border-white/5">
-                      <Link
-                        href={`/courses/${course.slug}`}
-                        target="_blank"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-300 dark:hover:bg-white/5 transition-colors"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                        Előnézet
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => handleCloneCourse(course)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#269984] hover:bg-[#1e7e6c] text-white text-xs font-bold shadow-md transition-all"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        Klónozás
                       </button>
                     </div>
                   </div>
@@ -3763,7 +3675,7 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                       }
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white focus:outline-none focus:border-[#269984]"
                     >
-                      <option value="public">Publikus (Közösségi Tárban)</option>
+                      <option value="public">Publikus (Diákok számára látható)</option>
                       <option value="private">Privát (Csak nekem)</option>
                     </select>
                   </div>
@@ -5257,7 +5169,29 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                               {/* View selector */}
                               <select
                                 value={phase.sourceView}
-                                onChange={(e) => updatePhase(idx, { sourceView: e.target.value })}
+                                onChange={(e) => {
+                                  const nextView = e.target.value;
+                                  const needsAlgo = [
+                                    'control',
+                                    'animation',
+                                    'create',
+                                    'alive',
+                                    'final-challenge',
+                                  ].includes(nextView);
+                                  const fallbackAlgo =
+                                    phasesList.find(
+                                      (p) =>
+                                        p.sourceAlgorithmId && p.sourceAlgorithmId !== 'general',
+                                    )?.sourceAlgorithmId || 'bubble-sort';
+                                  updatePhase(idx, {
+                                    sourceView: nextView,
+                                    ...(needsAlgo &&
+                                    (!phase.sourceAlgorithmId ||
+                                      phase.sourceAlgorithmId === 'general')
+                                      ? { sourceAlgorithmId: fallbackAlgo }
+                                      : {}),
+                                  });
+                                }}
                                 className="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:outline-none"
                               >
                                 <option value="quiz">❓ Kvíz teszt</option>
@@ -5266,8 +5200,13 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                                 <option value="match">🔗 Fogalom párosítás</option>
                                 <option value="order">🔢 Lépés sorrendezés</option>
                                 <option value="info">📖 Tananyag / Magyarázat</option>
-                                <option value="video">🎬 Videó</option>
-                                <option value="control">🕹️ Szimuláció</option>
+                                <option value="video">🎬 Táncvideó (algoritmus)</option>
+                                <option value="video-custom">📺 Egyéni YouTube videó</option>
+                                <option value="animation">🎞️ Animáció</option>
+                                <option value="control">🕹️ Interaktív szimuláció</option>
+                                <option value="create">⌨️ Kódírás (Create)</option>
+                                <option value="alive">⚡ Élő kódolás (Alive)</option>
+                                <option value="final-challenge">🏆 Záró kihívás</option>
                               </select>
 
                               {/* ✨ AI Assistant for this single phase */}
@@ -5930,10 +5869,13 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                                 })()}
 
                               {/* VIDEO */}
-                              {phase.sourceView === 'video' && (
+                              {(phase.sourceView === 'video' ||
+                                phase.sourceView === 'video-custom') && (
                                 <div className="p-4 rounded-xl bg-red-500/5 border border-red-500/20 space-y-2">
                                   <label className="block text-xs font-bold uppercase tracking-wider text-red-700 dark:text-red-400">
-                                    Videó URL vagy YouTube ID (opcionális)
+                                    {phase.sourceView === 'video-custom'
+                                      ? 'Videó URL vagy YouTube ID *'
+                                      : 'Egyéni Videó URL vagy YouTube ID (opcionális)'}
                                   </label>
                                   <input
                                     type="text"
@@ -5947,16 +5889,53 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                                 </div>
                               )}
 
-                              {/* CONTROL / SIMULATION */}
-                              {(phase.sourceView === 'control' ||
+                              {/* CONTROL / SIMULATION / ALGO INTERACTIVE */}
+                              {(phase.sourceView === 'video' ||
+                                phase.sourceView === 'control' ||
                                 phase.sourceView === 'alive' ||
-                                phase.sourceView === 'animation') && (
-                                <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 flex items-center gap-3">
-                                  <span className="text-lg">{badge.icon}</span>
-                                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                                    Ez a fázis egy interaktív demonstrációs felületet (
-                                    <strong>{badge.label}</strong>) jelenít meg a diákoknak.
-                                  </p>
+                                phase.sourceView === 'animation' ||
+                                phase.sourceView === 'create' ||
+                                phase.sourceView === 'final-challenge') && (
+                                <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-3">
+                                  <div className="flex items-center gap-3">
+                                    <span className="text-lg">{badge.icon}</span>
+                                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                                      Ez a fázis egy interaktív algoritmus felületet (
+                                      <strong>{badge.label}</strong>) jelenít meg a diákoknak.
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                      Algoritmus kiválasztása
+                                    </label>
+                                    <select
+                                      value={phase.sourceAlgorithmId || 'general'}
+                                      onChange={(e) =>
+                                        updatePhase(idx, { sourceAlgorithmId: e.target.value })
+                                      }
+                                      className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#269984]"
+                                    >
+                                      <option value="general" disabled>
+                                        — Válassz algoritmust —
+                                      </option>
+                                      {ALGORITHMS.map((algo) => (
+                                        <option key={algo.id} value={algo.id}>
+                                          {algo.id
+                                            .split('-')
+                                            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                                            .join(' ')}{' '}
+                                          ({algo.id})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {(!phase.sourceAlgorithmId ||
+                                      phase.sourceAlgorithmId === 'general') && (
+                                      <p className="mt-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                                        ⚠️ Válassz egy konkrét algoritmust, különben a fázis nem
+                                        lesz teljesíthető a diákok számára.
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
                               )}
 
@@ -6528,7 +6507,13 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
                     <option value="info">
                       📖 Részletes tananyag / Olvasmány (Elméleti áttekintés)
                     </option>
-                    <option value="video">🎬 Oktatóvideó fázis</option>
+                    <option value="video">🎬 Táncvideó (algoritmus)</option>
+                    <option value="video-custom">📺 Egyéni YouTube videó</option>
+                    <option value="animation">🎞️ Algoritmus animáció</option>
+                    <option value="control">🎮 Lépésenkénti irányítás</option>
+                    <option value="create">💻 Kód kiegészítés</option>
+                    <option value="alive">🚀 Élő kódolás / Kihívás</option>
+                    <option value="final-challenge">🏆 Záró kihívás</option>
                   </select>
                 </div>
 

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { TrendingUp, Users, CheckCircle2, Calendar } from 'lucide-react';
+import { useLocale } from '../../../i18n/LocaleProvider';
 
 export interface TimelineDataPoint {
   date: string;
@@ -18,6 +19,7 @@ interface ActivityTimelineChartProps {
 }
 
 export default function ActivityTimelineChart({ data }: ActivityTimelineChartProps) {
+  const { t } = useLocale();
   const [metricMode, setMetricMode] = useState<'activity' | 'accuracy'>('activity');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
@@ -77,10 +79,10 @@ export default function ActivityTimelineChart({ data }: ActivityTimelineChartPro
           </div>
           <div>
             <h3 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white font-montserrat">
-              Tanulási Aktivitás & Pontosság Időbeli Trendje
+              {t('admin_stats.timeline_title')}
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Napi szintű részvétel, megoldott feladatok és eredményességi dinamika
+              {t('admin_stats.timeline_subtitle')}
             </p>
           </div>
         </div>
@@ -96,7 +98,7 @@ export default function ActivityTimelineChart({ data }: ActivityTimelineChartPro
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Aktivitás (Diákok)</span>
+            <span>{t('admin_stats.timeline_activity_btn')}</span>
           </button>
           <button
             type="button"
@@ -108,7 +110,7 @@ export default function ActivityTimelineChart({ data }: ActivityTimelineChartPro
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Pontosság (%)</span>
+            <span>{t('admin_stats.timeline_accuracy_btn')}</span>
           </button>
         </div>
       </div>
@@ -217,19 +219,25 @@ export default function ActivityTimelineChart({ data }: ActivityTimelineChartPro
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] pt-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-gray-400">Aktív diákok:</span>
-                <span className="font-black text-teal-400">{hoveredPoint.data.activeUsers} fő</span>
+                <span className="text-gray-400">{t('admin_stats.timeline_tooltip_active')}</span>
+                <span className="font-black text-teal-400">
+                  {hoveredPoint.data.activeUsers} {t('admin_stats.timeline_tooltip_users_unit')}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-gray-400">Lépések:</span>
-                <span className="font-bold text-white">{hoveredPoint.data.completedSteps} db</span>
+                <span className="text-gray-400">{t('admin_stats.timeline_tooltip_steps')}</span>
+                <span className="font-bold text-white">
+                  {hoveredPoint.data.completedSteps} {t('admin_stats.timeline_tooltip_pcs_unit')}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-gray-400">Pontosság:</span>
+                <span className="text-gray-400">{t('admin_stats.timeline_tooltip_accuracy')}</span>
                 <span className="font-black text-indigo-400">{hoveredPoint.data.avgScore}%</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-gray-400">Hibaráta:</span>
+                <span className="text-gray-400">
+                  {t('admin_stats.timeline_tooltip_error_rate')}
+                </span>
                 <span className="font-bold text-rose-400">{hoveredPoint.data.errorRate}%</span>
               </div>
             </div>
@@ -241,7 +249,7 @@ export default function ActivityTimelineChart({ data }: ActivityTimelineChartPro
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-gray-100 dark:border-white/5">
         <div className="p-3 rounded-2xl bg-gray-50 dark:bg-white/[0.03] border border-gray-100 dark:border-white/5">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-            Legaktívabb Nap
+            {t('admin_stats.timeline_most_active_day')}
           </span>
           <span className="text-sm font-black text-gray-900 dark:text-white mt-0.5 block">
             {data.reduce((max, d) => (d.activeUsers > max.activeUsers ? d : max), data[0]).label}
@@ -249,27 +257,40 @@ export default function ActivityTimelineChart({ data }: ActivityTimelineChartPro
         </div>
         <div className="p-3 rounded-2xl bg-gray-50 dark:bg-white/[0.03] border border-gray-100 dark:border-white/5">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-            Legmagasabb Pontosság
+            {t('admin_stats.timeline_highest_accuracy')}
           </span>
           <span className="text-sm font-black text-emerald-500 mt-0.5 block">
-            {Math.max(...data.map((d) => d.avgScore))}% átlag
+            {t('admin_stats.timeline_avg_suffix', {
+              score: Math.max(...data.map((d) => d.avgScore)),
+            })}
           </span>
         </div>
         <div className="p-3 rounded-2xl bg-gray-50 dark:bg-white/[0.03] border border-gray-100 dark:border-white/5">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-            Átl. Napi Megoldás
+            {t('admin_stats.timeline_avg_daily_sol')}
           </span>
           <span className="text-sm font-black text-teal-600 dark:text-teal-400 mt-0.5 block">
-            {Math.round(data.reduce((sum, d) => sum + d.completedSteps, 0) / data.length)} lépés /
-            nap
+            {t('admin_stats.timeline_steps_per_day', {
+              count: Math.round(data.reduce((sum, d) => sum + d.completedSteps, 0) / data.length),
+            })}
           </span>
         </div>
         <div className="p-3 rounded-2xl bg-gray-50 dark:bg-white/[0.03] border border-gray-100 dark:border-white/5">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-            Stabilitási Index
+            {t('admin_stats.timeline_stability_index')}
           </span>
           <span className="text-sm font-black text-indigo-500 mt-0.5 block">
-            94.2% egyenletes tempó
+            {(() => {
+              const activeDays = data.filter((d) => d.completedSteps > 0);
+              if (activeDays.length === 0) return t('admin_stats.timeline_no_activity');
+              const meanScore =
+                activeDays.reduce((sum, d) => sum + d.avgScore, 0) / activeDays.length;
+              const variance =
+                activeDays.reduce((sum, d) => sum + Math.pow(d.avgScore - meanScore, 2), 0) /
+                activeDays.length;
+              const stabilityPct = Math.max(0, Math.min(100, 100 - Math.sqrt(variance)));
+              return t('admin_stats.timeline_steady_pace', { pct: stabilityPct.toFixed(1) });
+            })()}
           </span>
         </div>
       </div>

@@ -27,18 +27,29 @@ export async function authorizeTeacherOrAdmin(): Promise<AuthorizedUser | null> 
     // Continue
   }
 
-  // 2. Check NextAuth session
+  // 2. Check NextAuth session and re-verify role against DB
   try {
     const session = await auth();
     const nextAuthUser = session?.user as
       | { id?: string | number; email?: string; role?: string }
       | undefined;
     if (nextAuthUser && (nextAuthUser.role === ROLES.ADMIN || nextAuthUser.role === ROLES.EDITOR)) {
-      return {
-        id: nextAuthUser.id || '',
-        email: nextAuthUser.email || '',
-        role: nextAuthUser.role,
-      };
+      const userIdNum = Number(nextAuthUser.id);
+      if (Number.isFinite(userIdNum)) {
+        const dbUser = await payload.findByID({
+          collection: 'users',
+          id: userIdNum,
+          depth: 0,
+          overrideAccess: true,
+        });
+        if (dbUser && (dbUser.role === ROLES.ADMIN || dbUser.role === ROLES.EDITOR)) {
+          return {
+            id: dbUser.id,
+            email: dbUser.email || nextAuthUser.email || '',
+            role: dbUser.role,
+          };
+        }
+      }
     }
   } catch {
     // Fallback

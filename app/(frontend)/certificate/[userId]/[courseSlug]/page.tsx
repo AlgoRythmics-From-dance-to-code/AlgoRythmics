@@ -55,7 +55,11 @@ function CertificatePageContent() {
     if (!userIdStr || !courseSlug) return;
 
     setLoading(true);
-    const query = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+    const params = new URLSearchParams();
+    if (tokenParam) params.set('token', tokenParam);
+    if (locale) params.set('locale', locale);
+    const queryStr = params.toString();
+    const query = queryStr ? `?${queryStr}` : '';
     fetch(
       `/api/certificates/${encodeURIComponent(userIdStr)}/${encodeURIComponent(courseSlug)}${query}`,
     )
@@ -74,7 +78,7 @@ function CertificatePageContent() {
       .finally(() => {
         setLoading(false);
       });
-  }, [userIdStr, courseSlug, tokenParam]);
+  }, [userIdStr, courseSlug, tokenParam, locale]);
 
   const handleCopyLink = () => {
     if (typeof window === 'undefined') return;
@@ -165,10 +169,10 @@ function CertificatePageContent() {
           }
           html,
           body {
-            height: 100vh !important;
+            height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
-            overflow: hidden !important;
+            overflow: visible !important;
             background-color: #ffffff !important;
             color: #000000 !important;
             -webkit-print-color-adjust: exact !important;
@@ -179,23 +183,26 @@ function CertificatePageContent() {
             background: #ffffff !important;
             color: #111827 !important;
             box-shadow: none !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            max-width: 100vw !important;
-            max-height: 100vh !important;
+            width: 100% !important;
+            min-height: 100vh !important;
+            height: auto !important;
+            max-width: 100% !important;
             margin: 0 !important;
             padding: 1.5rem !important;
             box-sizing: border-box !important;
             page-break-inside: avoid !important;
           }
-          .print-certificate-container > div {
+          .print-certificate-inner {
             background: #ffffff !important;
             border-color: rgba(38, 153, 132, 0.35) !important;
           }
           .print-certificate-container h1,
           .print-certificate-container h3,
-          .print-certificate-container span:not(.text-\[\#269984\]) {
+          .print-certificate-container span:not(.cert-accent) {
             color: #111827 !important;
+          }
+          .print-certificate-container .cert-accent {
+            color: #269984 !important;
           }
           .print-certificate-container p {
             color: #4b5563 !important;
@@ -256,7 +263,7 @@ function CertificatePageContent() {
           <div className="absolute -left-20 -bottom-20 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
           {/* Inner Frame */}
-          <div className="border border-[#269984]/20 rounded-[2rem] p-6 sm:p-8 flex flex-col items-center text-center relative z-10 bg-black/20">
+          <div className="print-certificate-inner border border-[#269984]/20 rounded-[2rem] p-6 sm:p-8 flex flex-col items-center text-center relative z-10 bg-black/20">
             {/* Header / Logo */}
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#269984] to-teal-300 p-0.5 shadow-lg shadow-[#269984]/30">
@@ -265,7 +272,7 @@ function CertificatePageContent() {
                 </div>
               </div>
               <span className="font-montserrat font-black text-xl tracking-wider text-white">
-                Algo<span className="text-[#269984]">Rythmics</span>
+                Algo<span className="cert-accent text-[#269984]">Rythmics</span>
               </span>
             </div>
 
@@ -300,9 +307,9 @@ function CertificatePageContent() {
             </div>
 
             {/* Footer Metadata Grid */}
-            <div className="w-full grid grid-cols-3 gap-4 mt-8 pt-6 border-t border-neutral-800/80 items-center">
+            <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-4 mt-8 pt-6 border-t border-neutral-800/80 items-center">
               {/* Date of Issue */}
-              <div className="flex flex-col items-start text-left">
+              <div className="flex flex-col items-center sm:items-start text-center sm:text-left">
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
                   {tr('certificate_page.issue_date', 'Date of Issue')}
                 </span>
@@ -312,7 +319,7 @@ function CertificatePageContent() {
               </div>
 
               {/* Seal Badge */}
-              <div className="flex flex-col items-center justify-center">
+              <div className="flex flex-col items-center justify-center order-first sm:order-none">
                 <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-amber-500 to-amber-300 p-0.5 shadow-lg shadow-amber-500/20 mb-1">
                   <div className="w-full h-full bg-[#0d1117] rounded-full flex items-center justify-center text-amber-400">
                     <Award className="w-6 h-6" />
@@ -324,11 +331,11 @@ function CertificatePageContent() {
               </div>
 
               {/* Certificate ID */}
-              <div className="flex flex-col items-end text-right">
+              <div className="flex flex-col items-center sm:items-end text-center sm:text-right min-w-0">
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
                   {tr('certificate_page.verification_id', 'Certificate ID')}
                 </span>
-                <span className="text-[11px] font-mono font-bold text-[#269984] bg-[#269984]/10 px-2 py-0.5 rounded border border-[#269984]/20">
+                <span className="cert-accent text-[11px] font-mono font-bold text-[#269984] bg-[#269984]/10 px-2 py-0.5 rounded border border-[#269984]/20 break-all max-w-full">
                   {data.certificateId}
                 </span>
               </div>

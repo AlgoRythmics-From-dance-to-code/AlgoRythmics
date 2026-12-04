@@ -33,7 +33,7 @@ const EMPTY_PROGRESS: Readonly<Partial<AlgorithmProgress>> = Object.freeze({});
 
 export default function AlgorithmDetailClient({ id }: { id: string }) {
   const { t, getRaw } = useLocale();
-  const matchingVideo = VIDEOS.find((v) => v.id.startsWith(id));
+  const matchingVideo = VIDEOS.find((v) => v.id === id);
   const [activeView, setActiveView] = useState<string>(() =>
     matchingVideo ? 'Video' : 'Animation',
   );
@@ -109,7 +109,7 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
             ? Math.round(Number(progress.controlBestScore))
             : 0;
           return {
-            completed: !!progress.controlCompleted && score === 100,
+            completed: !!progress.controlCompleted,
             score,
           };
         }
@@ -190,6 +190,11 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
     return availableViews.every((v: string) => getViewStatus(v).completed);
   }, [availableViews, getViewStatus]);
   const prevAllTabsFinishedRef = useRef(false);
+
+  useEffect(() => {
+    setActiveView(matchingVideo ? 'Video' : 'Animation');
+    prevAllTabsFinishedRef.current = false;
+  }, [id, matchingVideo]);
 
   useEffect(() => {
     const wasFinished = prevAllTabsFinishedRef.current;
@@ -280,7 +285,7 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
             </svg>
           </div>
           <p className="font-montserrat font-bold text-lg sm:text-xl text-black dark:text-white mb-2">
-            {t(`features.${activeView.toLowerCase()}`)} {t('features.video')}
+            {t(`features.${activeView.toLowerCase()}`)}
           </p>
           <p className="font-montserrat text-sm text-[#999] dark:text-gray-500">
             {t('algorithms.detail.view_coming_soon')
@@ -291,6 +296,10 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
       </div>
     );
   };
+
+  if (id !== 'bubble-sort' && status !== 'authenticated') {
+    return <TabLoader />;
+  }
 
   return (
     <div className="w-full bg-white dark:bg-[#0a0a0a]">
@@ -378,7 +387,6 @@ export default function AlgorithmDetailClient({ id }: { id: string }) {
                 height={330}
                 priority
                 className="w-full h-auto dark:invert dark:hue-rotate-180 drop-shadow-2xl"
-                style={{ width: 'auto', height: 'auto' }}
               />
             </div>
           </div>

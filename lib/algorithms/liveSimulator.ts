@@ -77,12 +77,8 @@ export function simulateCreateTemplate(
     const normUser = normalize(userVal);
     const normExpected = normalize(slot.answer);
 
-    // Also accept valid alternative options if applicable
-    const isValid =
-      normUser === normExpected ||
-      (slot.id === 'blank1' && normUser === 'n-1' && normExpected === 'arr.length-1') ||
-      (slot.id === 'blank1' && normUser === 'n' && normExpected === 'arr.length') ||
-      (slot.id === 'blank2' && normUser === 'n-i-1' && normExpected === 'arr.length-i-1');
+    // Strictly match template slot answer
+    const isValid = normUser === normExpected;
 
     if (!isValid) {
       wrongBlanks.push({

@@ -12,7 +12,7 @@ export function generateInsertionSortSteps(initialValues: number[]): SortStep[] 
       array: [...arr],
       activeIndices: [],
       swapping: false,
-      sortedIndices: [0],
+      sortedIndices: arr.length > 0 ? [0] : [],
       description: 'Initial array — ready to sort',
       descriptionKey: 'visualizer.initial',
       comparisons: 0,
