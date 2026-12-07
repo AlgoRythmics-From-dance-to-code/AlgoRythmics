@@ -1,7 +1,6 @@
 import { IllustrationSelect as IllustrationSelect_4eefed0dcf484a78d185a10421a7d2b1 } from '@/app/components/Payload/AssetSelect';
 import { MascotSelect as MascotSelect_4eefed0dcf484a78d185a10421a7d2b1 } from '@/app/components/Payload/AssetSelect';
 import { PhaseIdSelect as PhaseIdSelect_5f2b2ca6cd74fe344d08ba3c15f3d5bd } from '@/app/components/Payload/AlgorithmSelect';
-import { AlgorithmIdSelect as AlgorithmIdSelect_5f2b2ca6cd74fe344d08ba3c15f3d5bd } from '@/app/components/Payload/AlgorithmSelect';
 import { RscEntryLexicalCell as RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e } from '@payloadcms/richtext-lexical/rsc';
 import { RscEntryLexicalField as RscEntryLexicalField_44fe37237e0ebf4470c9990d8cb7b07e } from '@payloadcms/richtext-lexical/rsc';
 import { LexicalDiffComponent as LexicalDiffComponent_44fe37237e0ebf4470c9990d8cb7b07e } from '@payloadcms/richtext-lexical/rsc';
@@ -27,6 +26,7 @@ import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client';
 import { default as default_a7d5e878996b70ed8d719a98fdbc0bb3 } from '../../../app/components/Payload/RoleBodyClass';
 import { default as default_ec5682a02bdbabbc603c2095c76901b8 } from '../../../app/components/Payload/AdminStatsNavLink';
+import { VercelBlobClientUploadHandler as VercelBlobClientUploadHandler_16c82c5e25f430251a3e3ba57219ff4e } from '@payloadcms/storage-vercel-blob/client';
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc';
 
 export const importMap = {
@@ -36,8 +36,6 @@ export const importMap = {
     MascotSelect_4eefed0dcf484a78d185a10421a7d2b1,
   '@/app/components/Payload/AlgorithmSelect#PhaseIdSelect':
     PhaseIdSelect_5f2b2ca6cd74fe344d08ba3c15f3d5bd,
-  '@/app/components/Payload/AlgorithmSelect#AlgorithmIdSelect':
-    AlgorithmIdSelect_5f2b2ca6cd74fe344d08ba3c15f3d5bd,
   '@payloadcms/richtext-lexical/rsc#RscEntryLexicalCell':
     RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e,
   '@payloadcms/richtext-lexical/rsc#RscEntryLexicalField':
@@ -86,5 +84,7 @@ export const importMap = {
     ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   './app/components/Payload/RoleBodyClass#default': default_a7d5e878996b70ed8d719a98fdbc0bb3,
   './app/components/Payload/AdminStatsNavLink#default': default_ec5682a02bdbabbc603c2095c76901b8,
+  '@payloadcms/storage-vercel-blob/client#VercelBlobClientUploadHandler':
+    VercelBlobClientUploadHandler_16c82c5e25f430251a3e3ba57219ff4e,
   '@payloadcms/next/rsc#CollectionCards': CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1,
 };

@@ -3,9 +3,9 @@ import { getOpenRouterConfig } from './aiSettingsHelper';
 export const localizedStringSchema = {
   type: 'object',
   properties: {
-    hu: { type: 'string', description: 'Hungarian translation' },
-    en: { type: 'string', description: 'English translation' },
-    ro: { type: 'string', description: 'Romanian translation' },
+    hu: { type: 'string' },
+    en: { type: 'string' },
+    ro: { type: 'string' },
   },
   required: ['hu', 'en', 'ro'],
 };
@@ -60,6 +60,10 @@ export interface CallOpenRouterOptions {
   maxTokens?: number;
 }
 
+function isFatalAuthOrQuotaStatus(status: number): boolean {
+  return status === 401 || status === 402 || status === 403;
+}
+
 export async function callOpenRouterStructured<T>(
   options: CallOpenRouterOptions,
 ): Promise<{ data: T; modelUsed: string }> {
@@ -93,17 +97,37 @@ export async function callOpenRouterStructured<T>(
           ...(userPrompt ? [{ role: 'user' as const, content: userPrompt }] : []),
         ];
 
+  const deadline = Date.now() + timeoutMs;
+
   const executeCall = async (
     modelToUse: string,
     format: 'json_schema' | 'json_object',
-    reasoningMode: 'disabled' | 'excluded' | 'none' = disableReasoning ? 'disabled' : 'none',
-  ) => {
+    reasoningMode: 'disabled' | 'none' = disableReasoning ? 'disabled' : 'none',
+  ): Promise<{ ok: boolean; status: number; rawText: string }> => {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error(`OpenRouter kérés időtúllépés miatt megszakadt (${timeoutMs / 1000}s).`);
+    }
+
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), remainingMs);
+
+    let callMessages = finalMessages;
+    if (format === 'json_object') {
+      const jsonInstruction = `\n\nRespond ONLY with a valid JSON object strictly matching this JSON schema: ${JSON.stringify(schema)}`;
+      const cloned = finalMessages.map((m) => ({ ...m }));
+      const sysIdx = cloned.findIndex((m) => m.role === 'system');
+      if (sysIdx >= 0) {
+        cloned[sysIdx].content = `${cloned[sysIdx].content}${jsonInstruction}`;
+      } else {
+        cloned.unshift({ role: 'system', content: jsonInstruction.trim() });
+      }
+      callMessages = cloned;
+    }
 
     const payloadBody: Record<string, unknown> = {
       model: modelToUse,
-      messages: finalMessages,
+      messages: callMessages,
       response_format:
         format === 'json_schema'
           ? {
@@ -121,8 +145,6 @@ export async function callOpenRouterStructured<T>(
 
     if (reasoningMode === 'disabled') {
       payloadBody.reasoning = { enabled: false, effort: 'none' };
-    } else if (reasoningMode === 'excluded') {
-      payloadBody.reasoning = { exclude: true };
     }
 
     if (typeof temperature === 'number') {
@@ -145,64 +167,58 @@ export async function callOpenRouterStructured<T>(
         signal: controller.signal,
       });
 
-      clearTimeout(timeout);
-      return response;
+      const rawText = await response.text();
+      return { ok: response.ok, status: response.status, rawText };
     } catch (err) {
-      clearTimeout(timeout);
       if (err instanceof Error && err.name === 'AbortError') {
         throw new Error(`OpenRouter kérés időtúllépés miatt megszakadt (${timeoutMs / 1000}s).`);
       }
       throw err;
+    } finally {
+      clearTimeout(timeout);
     }
   };
 
-  // 1. Try with structured json_schema (and reasoning disabled if requested)
-  let response = await executeCall(activeModel, 'json_schema');
+  // 1. Primary call with structured json_schema
+  let result = await executeCall(activeModel, 'json_schema');
 
-  // 1b. If reasoning: { enabled: false } returned 400 (some models reject disabled reasoning), try excluded
-  if (!response.ok && disableReasoning && response.status === 400) {
+  // Short-circuit immediately on auth/credit errors (401, 402, 403) to avoid burning redundant retries
+  if (!result.ok && isFatalAuthOrQuotaStatus(result.status)) {
+    throw new Error(`OpenRouter HTTP hiba (${result.status}): ${result.rawText}`);
+  }
+
+  // 2. Single fallback to json_object (without reasoning flag) if model rejected schema or reasoning parameter
+  if (!result.ok && deadline - Date.now() > 1000) {
     console.warn(
-      `[OpenRouter] Reasoning disabled rejected for ${activeModel}. Retrying with excluded/none...`,
+      `[OpenRouter] Primary schema call failed (${result.status}) for ${activeModel}. Falling back to json_object...`,
     );
-    response = await executeCall(activeModel, 'json_schema', 'excluded');
-    if (!response.ok) {
-      response = await executeCall(activeModel, 'json_schema', 'none');
+    result = await executeCall(activeModel, 'json_object', 'none');
+    if (!result.ok && isFatalAuthOrQuotaStatus(result.status)) {
+      throw new Error(`OpenRouter HTTP hiba (${result.status}): ${result.rawText}`);
     }
   }
 
-  // 2. If structured schema call fails with 400 (not supported) or non-ok, try json_object fallback
-  if (!response.ok) {
-    console.warn(
-      `[OpenRouter] Primary schema call failed (${response.status}) for ${activeModel}. Falling back to json_object...`,
-    );
-    response = await executeCall(activeModel, 'json_object');
-  }
-
-  // 3. If model doesn't exist or rate-limited on specific model, try free model fallback
-  if (!response.ok && activeModel !== 'openrouter/free') {
+  // 3. Only if model itself is unavailable (404 / 429 / 5xx), try openrouter/free once
+  if (!result.ok && activeModel !== 'openrouter/free' && deadline - Date.now() > 1000) {
     console.warn(`[OpenRouter] Model ${activeModel} failed. Falling back to openrouter/free...`);
     activeModel = 'openrouter/free';
-    response = await executeCall(activeModel, 'json_schema');
-    if (!response.ok) {
-      response = await executeCall(activeModel, 'json_object');
-    }
+    result = await executeCall(activeModel, 'json_object', 'none');
   }
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OpenRouter HTTP hiba (${response.status}): ${errorText}`);
+  if (!result.ok) {
+    throw new Error(`OpenRouter HTTP hiba (${result.status}): ${result.rawText}`);
   }
 
-  const jsonResult = await response.json();
+  const jsonResult = JSON.parse(result.rawText);
   const rawContent = jsonResult?.choices?.[0]?.message?.content;
 
   if (!rawContent || typeof rawContent !== 'string') {
     throw new Error('A választott AI modell üres választ adott. Kérjük, próbáld újra.');
   }
 
-  // Extract JSON from response (strip markdown fences if present)
+  // Extract JSON from response (strip outer markdown fences if present without corrupting inner code blocks)
   let cleanText = rawContent.trim();
-  cleanText = cleanText.replace(/```(?:json)?\s*/g, '').replace(/```/g, '');
+  cleanText = cleanText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
 
   const firstBrace = cleanText.indexOf('{');
   const lastBrace = cleanText.lastIndexOf('}');

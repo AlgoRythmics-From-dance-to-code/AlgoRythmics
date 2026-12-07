@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { auth } from '../../../../auth';
 import { getPayloadInstance } from '../../../../lib/payload';
 import { ROLES } from '../../../../lib/constants';
+import { authorizeTeacherOrAdmin } from '../../../../lib/ai/aiAuthHelper';
 
 interface CourseDoc {
   id: string | number;
@@ -25,10 +25,9 @@ interface CourseDoc {
 
 export async function GET() {
   try {
-    const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const user = await authorizeTeacherOrAdmin();
 
-    if (!user || (user.role !== ROLES.ADMIN && user.role !== ROLES.EDITOR)) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Teacher or Admin access required' },
         { status: 401 },
@@ -116,23 +115,16 @@ export async function GET() {
 
     const formatted = courses.map(formatCourse);
 
-    // Filter into My Courses and Community Courses
+    // Filter into My Courses (admin sees own + official courses; editor sees own courses)
     const myCourses = formatted.filter((c) => {
       if (user.role === ROLES.ADMIN) {
-        // For admin, myCourses are either created by admin or official templates
         return c.instructorId === currentUserId || c.isOfficial;
       }
       return c.instructorId === currentUserId;
     });
 
-    const communityCourses = formatted.filter((c) => {
-      // Public courses from other instructors or official
-      return c.visibility === 'public' && c.instructorId !== currentUserId;
-    });
-
     return NextResponse.json({
       myCourses,
-      communityCourses,
       allCourses: user.role === ROLES.ADMIN ? formatted : undefined,
       currentUser: {
         id: currentUserId,
@@ -146,14 +138,17 @@ export async function GET() {
   }
 }
 
-import { buildPayloadCourseData } from '../../../../lib/courses/studioHelper';
+import {
+  buildPayloadCourseData,
+  extractLocaleCourseData,
+  toLocalized,
+} from '../../../../lib/courses/studioHelper';
 
 export async function POST(req: Request) {
   try {
-    const session = await auth();
-    const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+    const user = await authorizeTeacherOrAdmin();
 
-    if (!user || (user.role !== ROLES.ADMIN && user.role !== ROLES.EDITOR)) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Teacher or Admin access required' },
         { status: 401 },
@@ -186,22 +181,48 @@ export async function POST(req: Request) {
       );
     }
 
-    // Generate unique slug if collision
+    // Generate unique slug and localized title if collision occurs
     const existing = await payload.find({
       collection: 'courses',
-      where: { slug: { equals: slug } },
-      limit: 1,
+      pagination: false,
+      depth: 0,
+      locale: 'all' as 'hu',
+      select: {
+        slug: true,
+        title: true,
+      },
     });
 
+    const existingDocs = existing.docs as unknown as CourseDoc[];
+    const uniqueTag = Date.now().toString(36).slice(-4).toUpperCase();
+
     let finalSlug = String(slug).trim();
-    if (existing.docs.length > 0) {
+    if (existingDocs.some((doc) => doc.slug === finalSlug)) {
       finalSlug = `${finalSlug}-${Date.now().toString(36)}`;
     }
+
+    const normalizedTitle = toLocalized(title, 'Kurzus');
+    const hasTitleCollision = existingDocs.some((doc) => {
+      const docTitle = toLocalized(doc.title, '');
+      return (
+        docTitle.hu.toLowerCase() === normalizedTitle.hu.toLowerCase() ||
+        docTitle.en.toLowerCase() === normalizedTitle.en.toLowerCase() ||
+        docTitle.ro.toLowerCase() === normalizedTitle.ro.toLowerCase()
+      );
+    });
+
+    const finalTitle = hasTitleCollision
+      ? {
+          hu: `${normalizedTitle.hu} (#${uniqueTag})`,
+          en: `${normalizedTitle.en} (#${uniqueTag})`,
+          ro: `${normalizedTitle.ro} (#${uniqueTag})`,
+        }
+      : normalizedTitle;
 
     const instructorId = user.id ? (isNaN(Number(user.id)) ? user.id : Number(user.id)) : undefined;
 
     const courseData = buildPayloadCourseData({
-      title,
+      title: finalTitle,
       slug: finalSlug,
       summary,
       heroTagline,
@@ -221,10 +242,30 @@ export async function POST(req: Request) {
       `[Studio Courses] Creating new course "${finalSlug}" for instructor ${instructorId}...`,
     );
 
-    const newCourse = await payload.create({
+    const createdHu = await payload.create({
       collection: 'courses',
-      data: courseData as never,
+      data: extractLocaleCourseData(courseData, 'hu', undefined, true) as never,
+      locale: 'hu',
+    });
+
+    const refDoc = createdHu as unknown as Record<string, unknown>;
+    for (const loc of ['en', 'ro'] as const) {
+      const locData = extractLocaleCourseData(courseData, loc, refDoc, false);
+      if (Object.keys(locData).length > 0) {
+        await payload.update({
+          collection: 'courses',
+          id: createdHu.id,
+          data: locData as never,
+          locale: loc,
+        });
+      }
+    }
+
+    const newCourse = await payload.findByID({
+      collection: 'courses',
+      id: createdHu.id,
       locale: 'all' as 'hu',
+      depth: 0,
     });
 
     console.log(`[Studio Courses] Course created successfully with ID: ${newCourse.id}`);

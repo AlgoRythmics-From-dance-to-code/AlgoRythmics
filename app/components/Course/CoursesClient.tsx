@@ -24,45 +24,50 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
   const { courseProgress, resetCourseProgress, resetAlgorithmProgressTab, syncProgress } =
     useAlgorithmStore();
 
-  const [activeTab, setActiveTab] = useState<'available' | 'completed'>(() => {
-    if (typeof window !== 'undefined') {
-      return (
-        (sessionStorage.getItem('courses_activeTab') as 'available' | 'completed') || 'available'
-      );
-    }
-    return 'available';
-  });
+  const [activeTab, setActiveTab] = useState<'available' | 'completed'>('available');
   const [selectedCourse, setSelectedCourse] = useState<CourseBlueprint | null>(null);
   const [showRestartModal, setShowRestartModal] = useState(false);
 
-  // Filter states
-  const [searchQuery, setSearchQuery] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return sessionStorage.getItem('courses_searchQuery') || '';
-    }
-    return '';
-  });
-  const [difficultyFilter, setDifficultyFilter] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return sessionStorage.getItem('courses_difficultyFilter') || 'all';
-    }
-    return 'all';
-  });
-  const [currentPage, setCurrentPage] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem('courses_currentPage');
-      return saved ? parseInt(saved, 10) : 1;
-    }
-    return 1;
-  });
+  // Filter states (SSR-safe defaults, hydrated from sessionStorage on mount)
+  const [searchQuery, setSearchQuery] = useState('');
+  const [difficultyFilter, setDifficultyFilter] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
 
-  // Persist state to sessionStorage
   useEffect(() => {
-    sessionStorage.setItem('courses_activeTab', activeTab);
-    sessionStorage.setItem('courses_searchQuery', searchQuery);
-    sessionStorage.setItem('courses_difficultyFilter', difficultyFilter);
-    sessionStorage.setItem('courses_currentPage', currentPage.toString());
-  }, [activeTab, searchQuery, difficultyFilter, currentPage]);
+    try {
+      const savedTab = sessionStorage.getItem('courses_activeTab');
+      if (savedTab === 'available' || savedTab === 'completed') {
+        setActiveTab(savedTab);
+      }
+      const savedSearch = sessionStorage.getItem('courses_searchQuery');
+      if (savedSearch !== null) setSearchQuery(savedSearch);
+      const savedDiff = sessionStorage.getItem('courses_difficultyFilter');
+      if (savedDiff !== null) setDifficultyFilter(savedDiff);
+      const savedPage = sessionStorage.getItem('courses_currentPage');
+      if (savedPage) {
+        const parsed = parseInt(savedPage, 10);
+        if (Number.isFinite(parsed) && parsed >= 1) setCurrentPage(parsed);
+      }
+    } catch {
+      // Ignore storage access errors
+    } finally {
+      setFiltersHydrated(true);
+    }
+  }, []);
+
+  // Persist state to sessionStorage after hydration
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    try {
+      sessionStorage.setItem('courses_activeTab', activeTab);
+      sessionStorage.setItem('courses_searchQuery', searchQuery);
+      sessionStorage.setItem('courses_difficultyFilter', difficultyFilter);
+      sessionStorage.setItem('courses_currentPage', currentPage.toString());
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [filtersHydrated, activeTab, searchQuery, difficultyFilter, currentPage]);
 
   const filteredCourses = useMemo(() => {
     return courses.filter((course) => {
@@ -89,7 +94,11 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
     });
   }, [courses, courseProgress, activeTab, searchQuery, difficultyFilter]);
 
-  const isMounted = useRef(false);
+  const prevFiltersRef = useRef<{
+    searchQuery: string;
+    difficultyFilter: string;
+    activeTab: 'available' | 'completed';
+  } | null>(null);
 
   // Pagination logic
   const totalPages = Math.ceil(filteredCourses.length / ITEMS_PER_PAGE);
@@ -113,7 +122,7 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
     };
   }, [courses, courseProgress]);
 
-  // Reset page when filters change or clamp when list shrinks
+  // Reset page when filters change or clamp when list shrinks (preserve restored page on hydration)
   useEffect(() => {
     if (currentPage > totalPages && totalPages > 0) {
       setCurrentPage(totalPages);
@@ -121,12 +130,18 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
   }, [totalPages, currentPage]);
 
   useEffect(() => {
-    if (isMounted.current) {
+    if (!filtersHydrated) return;
+    const prev = prevFiltersRef.current;
+    prevFiltersRef.current = { searchQuery, difficultyFilter, activeTab };
+    if (!prev) return;
+    if (
+      prev.searchQuery !== searchQuery ||
+      prev.difficultyFilter !== difficultyFilter ||
+      prev.activeTab !== activeTab
+    ) {
       setCurrentPage(1);
-    } else {
-      isMounted.current = true;
     }
-  }, [searchQuery, difficultyFilter, activeTab]);
+  }, [filtersHydrated, searchQuery, difficultyFilter, activeTab]);
 
   const handleCourseClick = (course: CourseBlueprint) => {
     const isCompleted = !!courseProgress[course.slug]?.isCompleted;
@@ -142,7 +157,7 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
     if (!selectedCourse) return;
 
     resetCourseProgress(selectedCourse.slug);
-    const allowedTabs = ['video', 'animation', 'control', 'create', 'alive'];
+    const allowedTabs = ['video', 'animation', 'control', 'create', 'alive', 'final-challenge'];
     selectedCourse.phases.forEach((p) => {
       let tabToReset = p.sourceView;
       if (tabToReset === 'video-custom') tabToReset = 'video';
@@ -320,9 +335,17 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
                     (acc, p) => acc + (p.maxPoints ?? 10),
                     0,
                   );
-                  const progressPercent = Math.round(
-                    (current.completedPhases.length / course.phases.length) * 100,
-                  );
+                  const validPhaseIds = new Set(course.phases.map((p) => p.phaseId));
+                  const validCompletedCount = current.completedPhases.filter((pid) =>
+                    validPhaseIds.has(pid),
+                  ).length;
+                  const progressPercent =
+                    course.phases.length > 0
+                      ? Math.min(
+                          100,
+                          Math.round((validCompletedCount / course.phases.length) * 100),
+                        )
+                      : 0;
 
                   return (
                     <motion.div
@@ -417,17 +440,21 @@ export default function CoursesClient({ courses, title, description }: CoursesCl
 
                         {/* Hover Action */}
                         <div className="mt-8 flex items-center justify-between border-t border-gray-50 pt-6 dark:border-white/5">
-                          <div className="flex items-center gap-2">
-                            <div className="h-8 w-8 overflow-hidden rounded-full border-2 border-white bg-gray-100 shadow-sm dark:border-[#0a0a0a]">
-                              {/* Mascot placeholder or icon */}
-                              <div className="flex h-full w-full items-center justify-center text-xs">
-                                {'🦖'}
+                          {course.mascot?.mode && course.mascot.mode !== 'disabled' ? (
+                            <div className="flex items-center gap-2">
+                              <div className="h-8 w-8 overflow-hidden rounded-full border-2 border-white bg-gray-100 shadow-sm dark:border-[#0a0a0a]">
+                                {/* Mascot placeholder or icon */}
+                                <div className="flex h-full w-full items-center justify-center text-xs">
+                                  {'🦖'}
+                                </div>
                               </div>
+                              <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">
+                                {course.mascot.name}
+                              </span>
                             </div>
-                            <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-                              {course.mascot.name}
-                            </span>
-                          </div>
+                          ) : (
+                            <div />
+                          )}
                           <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.2em] text-[#269984] group-hover:translate-x-1 transition-transform">
                             {t('courses.open')}
                             <ChevronRight size={14} strokeWidth={3} />

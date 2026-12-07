@@ -34,7 +34,7 @@ export default function AboutPage() {
       <div className="max-w-[1200px] mx-auto px-6 py-16 md:py-20">
         <div className="flex flex-col md:flex-row items-center gap-10 md:gap-16">
           <div className="flex-1 text-center md:text-left">
-            <h2 className="font-montserrat font-bold text-2xl sm:text-3xl lg:text-4xl mb-6 text-[#36D6BA]">
+            <h2 className="font-montserrat font-bold text-2xl sm:text-3xl lg:text-4xl mb-6 text-[#1D8A76] dark:text-[#36D6BA]">
               {t('about.mission_title')}
             </h2>
             <p
@@ -111,7 +111,7 @@ export default function AboutPage() {
               >
                 {step.number}
               </div>
-              <h3 className="font-montserrat font-bold text-lg sm:text-xl mb-3 text-[#36D6BA]">
+              <h3 className="font-montserrat font-bold text-lg sm:text-xl mb-3 text-[#1D8A76] dark:text-[#36D6BA]">
                 {t(`about.steps.${step.number}.title`)}
               </h3>
               <p
@@ -135,7 +135,7 @@ export default function AboutPage() {
         </p>
         <a
           href="/register"
-          className="font-montserrat font-bold text-white px-10 py-4 rounded-lg text-lg sm:text-xl hover:opacity-90 transition-all bg-[#36D6BA]"
+          className="font-montserrat font-extrabold text-slate-950 px-10 py-4 rounded-lg text-lg sm:text-xl hover:bg-[#2bc4a8] transition-all bg-[#36D6BA]"
           style={{ textDecoration: 'none' }}
         >
           {t('about.cta_btn')}

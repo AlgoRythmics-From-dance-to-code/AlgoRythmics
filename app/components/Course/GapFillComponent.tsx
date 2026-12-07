@@ -28,9 +28,9 @@ interface GapFillComponentProps {
 function formatYamlOrCode(raw: string): string {
   let text = raw.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
 
-  // Replace pipe delimiters with clean newlines
-  if (text.includes('|')) {
-    text = text.replace(/\s*\|\s*/g, '\n');
+  // Replace single pipe delimiters with clean newlines without breaking logical OR (||)
+  if (/(?<!\|)\|(?!\|)/.test(text)) {
+    text = text.replace(/\s*(?<!\|)\|(?!\|)\s*/g, '\n');
   }
 
   // If text already contains genuine line breaks, preserve its formatting
@@ -109,8 +109,8 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
   const rawOptions = useMemo(() => phase.gapFillOptions || [], [phase.gapFillOptions]);
   const rawSolutions = useMemo(() => phase.gapFillSolutions || [], [phase.gapFillSolutions]);
 
-  // Detect whether this gap-fill is code / YAML manifest vs prose text
-  const isCodeOrYaml = useMemo(() => {
+  // Detect YAML manifests separately from general programming code
+  const isYamlManifest = useMemo(() => {
     const lower = rawContent.toLowerCase();
     const titleLower = (phase.title || '').toLowerCase();
     return (
@@ -119,17 +119,25 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
       lower.includes('spec:') ||
       lower.includes('metadata:') ||
       lower.includes('containers:') ||
+      titleLower.includes('yaml') ||
+      titleLower.includes('manifest')
+    );
+  }, [rawContent, phase.title]);
+
+  const isCodeOrYaml = useMemo(() => {
+    if (isYamlManifest) return true;
+    const lower = rawContent.toLowerCase();
+    const titleLower = (phase.title || '').toLowerCase();
+    return (
       lower.includes('def ') ||
       lower.includes('class ') ||
       lower.includes('function ') ||
       lower.includes('import ') ||
       lower.includes('return ') ||
       titleLower.includes('kód') ||
-      titleLower.includes('yaml') ||
-      titleLower.includes('manifest') ||
       titleLower.includes('code')
     );
-  }, [rawContent, phase.title]);
+  }, [rawContent, phase.title, isYamlManifest]);
 
   // Format content with proper line structure
   const formattedContent = useMemo(() => {
@@ -139,7 +147,7 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
     return rawContent
       .replace(/\\n/g, '\n')
       .replace(/\r\n/g, '\n')
-      .replace(/\s*\|\s*/g, '\n\n');
+      .replace(/\s*(?<!\|)\|(?!\|)\s*/g, '\n\n');
   }, [rawContent, isCodeOrYaml]);
 
   // Normalize markers to [blank]
@@ -168,8 +176,8 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
       if (typeof s === 'string' && s.trim()) optsSet.add(s.trim());
     });
 
-    // If options are still sparse for a YAML/code phase, provide reasonable common distractors
-    if (optsSet.size < 4 && isCodeOrYaml) {
+    // If options are still sparse for a YAML manifest phase, provide reasonable Kubernetes distractors
+    if (optsSet.size < 4 && isYamlManifest) {
       [
         'apps/v1',
         'v1',
@@ -184,12 +192,66 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
     }
 
     return Array.from(optsSet);
-  }, [rawOptions, rawSolutions, isCodeOrYaml]);
+  }, [rawOptions, rawSolutions, isYamlManifest]);
 
-  const [choices, setChoices] = useState<string[]>(() => new Array(blankCount).fill(''));
+  const [shuffledOptions, setShuffledOptions] = useState<string[]>(effectiveOptions);
+  React.useEffect(() => {
+    const arr = [...effectiveOptions];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    setShuffledOptions(arr);
+  }, [effectiveOptions]);
+
+  const isDoneRef = React.useRef(isDone);
+  isDoneRef.current = isDone;
+  const prevIsDoneRef = React.useRef(isDone);
+
+  const [choices, setChoices] = useState<string[]>(() =>
+    isDone && rawSolutions.length >= blankCount
+      ? rawSolutions.slice(0, blankCount)
+      : new Array(blankCount).fill(''),
+  );
   const [showFeedback, setShowFeedback] = useState(false);
   const [confidence, setConfidence] = useState<ConfidenceLevel>('high');
   const [evaluation, setEvaluation] = useState<ConfidenceEvaluationResult | null>(null);
+
+  const showFeedbackRef = React.useRef(showFeedback);
+  showFeedbackRef.current = showFeedback;
+  const evaluationRef = React.useRef(evaluation);
+  evaluationRef.current = evaluation;
+
+  React.useEffect(() => {
+    const doneNow = isDoneRef.current;
+    if (doneNow && rawSolutions.length >= blankCount) {
+      setChoices(rawSolutions.slice(0, blankCount));
+    } else {
+      setChoices(new Array(blankCount).fill(''));
+    }
+    setShowFeedback(false);
+    setEvaluation(null);
+    prevIsDoneRef.current = doneNow;
+  }, [phase.phaseId, blankCount, rawSolutions]);
+
+  React.useEffect(() => {
+    const wasDone = prevIsDoneRef.current;
+    prevIsDoneRef.current = isDone;
+
+    if (wasDone && !isDone) {
+      setChoices(new Array(blankCount).fill(''));
+      setShowFeedback(false);
+      setEvaluation(null);
+    } else if (
+      !wasDone &&
+      isDone &&
+      !showFeedbackRef.current &&
+      !evaluationRef.current &&
+      rawSolutions.length >= blankCount
+    ) {
+      setChoices(rawSolutions.slice(0, blankCount));
+    }
+  }, [isDone, blankCount, rawSolutions]);
 
   useReportMascotScreen(
     'gap-fill',
@@ -197,7 +259,7 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
       () => ({
         blankCount,
         choices,
-        options: effectiveOptions,
+        options: shuffledOptions,
         confidence,
         isEvaluated: !!evaluation,
         isCorrect: evaluation
@@ -205,8 +267,9 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
           : undefined,
         isCompleted: !!isDone,
       }),
-      [blankCount, choices, effectiveOptions, confidence, evaluation, isDone],
+      [blankCount, choices, shuffledOptions, confidence, evaluation, isDone],
     ),
+    !!isDone,
   );
 
   const { setCourseConfidenceRating } = useAlgorithmStore();
@@ -220,13 +283,17 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
   };
 
   const checkGaps = () => {
-    const allFilled = choices.every((c) => c !== '');
+    if (isDone || showFeedback || evaluation || blankCount === 0) return;
+    const allFilled = choices.length === blankCount && choices.every((c) => c !== '');
     if (!allFilled) return;
+
+    const isConfidenceEnabled = phase.askConfidence !== false;
+    const effectiveConfidence: ConfidenceLevel = isConfidenceEnabled ? confidence : 'medium';
 
     let correct = 0;
     if (rawSolutions.length > 0) {
       choices.forEach((c, i) => {
-        if (c === rawSolutions[i]) correct++;
+        if (c.trim() === String(rawSolutions[i] ?? '').trim()) correct++;
       });
     } else {
       correct = blankCount;
@@ -238,13 +305,20 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
     if (!allCorrect) onMistake?.();
 
     const maxPoints = phase.maxPoints ?? 10;
-    const evalResult = evaluateConfidence({
+    const rawEvalResult = evaluateConfidence({
       isCorrect: allCorrect,
-      confidence,
+      confidence: effectiveConfidence,
       basePoints: maxPoints,
       hintCopy: phase.hintCopy,
       summary: phase.summary,
     });
+    const evalResult: ConfidenceEvaluationResult = isConfidenceEnabled
+      ? rawEvalResult
+      : {
+          ...rawEvalResult,
+          bonusPoints: 0,
+          scoreMultiplier: 1.0,
+        };
     setEvaluation(evalResult);
 
     trackEvent('gap_fill_checked', {
@@ -252,11 +326,12 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
       allCorrect,
       correctCount: correct,
       totalCount: blankCount,
-      confidence,
+      confidence: isConfidenceEnabled ? effectiveConfidence : undefined,
       choices: choices.map((c, i) => ({
         index: i,
         value: c,
-        isCorrect: rawSolutions.length > 0 ? c === rawSolutions[i] : true,
+        isCorrect:
+          rawSolutions.length > 0 ? c.trim() === String(rawSolutions[i] ?? '').trim() : true,
       })),
     });
 
@@ -276,7 +351,9 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
     });
 
     setCoursePhaseResult(courseId, phase.phaseId, allCorrect ? 'success' : 'fail');
-    setCourseConfidenceRating(courseId, phase.phaseId, confidence);
+    if (isConfidenceEnabled) {
+      setCourseConfidenceRating(courseId, phase.phaseId, effectiveConfidence);
+    }
 
     if (allCorrect || !evalResult.canRetry) {
       markCoursePhaseComplete(courseId, phase.phaseId);
@@ -287,7 +364,9 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
 
   const handleRetry = () => {
     if (rawSolutions.length > 0) {
-      setChoices((prev) => prev.map((c, i) => (c === rawSolutions[i] ? c : '')));
+      setChoices((prev) =>
+        prev.map((c, i) => (c.trim() === String(rawSolutions[i] ?? '').trim() ? c : '')),
+      );
     }
     setShowFeedback(false);
     setEvaluation(null);
@@ -315,16 +394,16 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
                 <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block" />
                 <span className="ml-2 flex items-center gap-1.5 text-xs font-mono font-bold text-gray-600 dark:text-gray-300">
                   <FileCode className="w-4 h-4 text-[#269984]" />
-                  deployment.yaml
+                  {isYamlManifest ? 'deployment.yaml' : 'snippet.code'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-widest uppercase bg-[#269984]/15 text-[#269984] dark:text-[#36D6BA] border border-[#269984]/30 font-montserrat">
-                  YAML MANIFEST
+                  {isYamlManifest ? 'YAML MANIFEST' : 'CODE'}
                 </span>
                 {isDone && (
                   <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-500">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> KÉSZ
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {t('course.done_badge')}
                   </span>
                 )}
               </div>
@@ -347,6 +426,19 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
                           if (part === '[blank]') {
                             const curIdx = globalBlankCounter++;
                             const isFilled = !!choices[curIdx];
+                            const hasSolution = curIdx < rawSolutions.length;
+                            const isBlankCorrect =
+                              hasSolution &&
+                              choices[curIdx]?.trim().toLowerCase() ===
+                                rawSolutions[curIdx]?.trim().toLowerCase();
+                            const codeSelectStyle =
+                              showFeedback && hasSolution
+                                ? isBlankCorrect
+                                  ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40 font-black'
+                                  : 'border-rose-500 bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40 font-black'
+                                : isFilled
+                                  ? 'border-[#269984] bg-[#269984]/20 text-[#36D6BA] ring-1 ring-[#269984]/40 font-black'
+                                  : 'border-white/20 bg-[#191c2b] text-amber-300 hover:border-amber-400/50';
                             return (
                               <div
                                 key={partIdx}
@@ -357,11 +449,7 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
                                   disabled={isDone || showFeedback || !!evaluation}
                                   value={choices[curIdx] || ''}
                                   onChange={(e) => handleSelect(curIdx, e.target.value)}
-                                  className={`appearance-none px-3 py-1 pr-7 rounded-lg border-2 font-mono text-xs font-bold transition-all cursor-pointer outline-none ${
-                                    isFilled
-                                      ? 'border-[#269984] bg-[#269984]/20 text-[#36D6BA] ring-1 ring-[#269984]/40 font-black'
-                                      : 'border-white/20 bg-[#191c2b] text-amber-300 hover:border-amber-400/50'
-                                  } focus:ring-2 focus:ring-[#269984]/50`}
+                                  className={`appearance-none px-3 py-1 pr-7 rounded-lg border-2 font-mono text-xs font-bold transition-all cursor-pointer outline-none ${codeSelectStyle} focus:ring-2 focus:ring-[#269984]/50`}
                                   style={{ minWidth: '125px' }}
                                 >
                                   <option
@@ -370,7 +458,7 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
                                   >
                                     ··· [{curIdx + 1}] ···
                                   </option>
-                                  {effectiveOptions.map((opt, oIdx) => (
+                                  {shuffledOptions.map((opt, oIdx) => (
                                     <option
                                       key={oIdx}
                                       value={opt}
@@ -412,6 +500,19 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
                     if (part === '[blank]') {
                       const curIdx = globalBlankCounter++;
                       const isFilled = !!choices[curIdx];
+                      const hasSolution = curIdx < rawSolutions.length;
+                      const isBlankCorrect =
+                        hasSolution &&
+                        choices[curIdx]?.trim().toLowerCase() ===
+                          rawSolutions[curIdx]?.trim().toLowerCase();
+                      const proseSelectStyle =
+                        showFeedback && hasSolution
+                          ? isBlankCorrect
+                            ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/30'
+                            : 'border-rose-500 text-rose-600 dark:text-rose-400 ring-1 ring-rose-500/30'
+                          : isFilled
+                            ? 'border-[#269984] text-[#269984] dark:text-[#36D6BA] ring-1 ring-[#269984]/20'
+                            : 'border-gray-200 dark:border-white/15 text-gray-400 dark:text-gray-500';
                       return (
                         <div
                           key={partIdx}
@@ -422,14 +523,10 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
                             disabled={isDone || showFeedback || !!evaluation}
                             value={choices[curIdx] || ''}
                             onChange={(e) => handleSelect(curIdx, e.target.value)}
-                            className={`w-full appearance-none px-4 py-2 pr-8 rounded-xl border-2 font-bold text-sm bg-white dark:bg-[#181824] dark:text-gray-100 cursor-pointer transition-all ${
-                              isFilled
-                                ? 'border-[#269984] text-[#269984] dark:text-[#36D6BA] ring-1 ring-[#269984]/20'
-                                : 'border-gray-200 dark:border-white/15 text-gray-400 dark:text-gray-500'
-                            } focus:ring-2 focus:ring-[#269984]/20 outline-none`}
+                            className={`w-full appearance-none px-4 py-2 pr-8 rounded-xl border-2 font-bold text-sm bg-white dark:bg-[#181824] dark:text-gray-100 cursor-pointer transition-all ${proseSelectStyle} focus:ring-2 focus:ring-[#269984]/20 outline-none`}
                           >
                             <option value="">...</option>
-                            {effectiveOptions.map((opt, oIdx) => (
+                            {shuffledOptions.map((opt, oIdx) => (
                               <option
                                 key={oIdx}
                                 value={opt}
@@ -470,7 +567,7 @@ export default function GapFillComponent({ phase, courseId, onMistake }: GapFill
           <button
             data-mascot-anchor="gap-submit-btn"
             type="button"
-            disabled={choices.some((c) => c === '')}
+            disabled={blankCount === 0 || choices.some((c) => c === '')}
             onClick={checkGaps}
             className="w-full sm:w-auto px-10 py-4 bg-[#269984] hover:bg-[#208270] text-white rounded-2xl font-montserrat font-black uppercase tracking-widest shadow-xl shadow-[#269984]/25 hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-30 disabled:scale-100 cursor-pointer disabled:cursor-not-allowed"
           >

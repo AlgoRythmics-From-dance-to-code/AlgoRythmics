@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { useSession, signOut } from 'next-auth/react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAlgorithmStore } from '../../store/useAlgorithmStore';
 import { APP_CONFIG } from '../../../lib/constants';
 
@@ -15,7 +16,7 @@ const clearAuthCookies = () => {
   for (let i = 0; i < cookies.length; i++) {
     const cookie = cookies[i];
     const eqPos = cookie.indexOf('=');
-    const name = eqPos > -1 ? cookie.substr(0, eqPos).trim() : cookie.trim();
+    const name = eqPos > -1 ? cookie.slice(0, eqPos).trim() : cookie.trim();
     // Clear next-auth, payload and any other auth related cookies
     if (name.includes('auth') || name.includes('token') || name.includes('session')) {
       document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;`;
@@ -39,10 +40,21 @@ export default function UserProgressSync() {
     courseProgress,
     hydrate,
     clearStore,
-  } = useAlgorithmStore();
+  } = useAlgorithmStore(
+    useShallow((s) => ({
+      completedIds: s.completedIds,
+      visualizerProgress: s.visualizerProgress,
+      algorithmProgress: s.algorithmProgress,
+      courseProgress: s.courseProgress,
+      hydrate: s.hydrate,
+      clearStore: s.clearStore,
+    })),
+  );
 
   const isInitialMount = useRef(true);
   const isHydrating = useRef(false);
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const prevStatusRef = useRef<string>(status);
   const lastSynced = useRef({ ids: '', progress: '', algorithm: '', course: '' });
 
   // Do not sync on auth pages or while loading
@@ -52,18 +64,31 @@ export default function UserProgressSync() {
     pathname?.includes('/forgot-password') ||
     pathname?.includes('/reset-password');
 
-  // 0. Cleanup on Logout: Clear the store when the user logs out
+  // 0. Cleanup on Logout: Clear the store ONLY when transitioning from authenticated to unauthenticated
   useEffect(() => {
-    if (status === 'unauthenticated') {
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = status;
+
+    if (prevStatus === 'authenticated' && status === 'unauthenticated') {
       clearStore();
       lastSynced.current = { ids: '', progress: '', algorithm: '', course: '' };
       isInitialMount.current = true;
+      hydratedUserIdRef.current = null;
     }
   }, [status, clearStore]);
 
-  // 1. Initial Hydration: Fill the store with server data on login
+  // 1. Initial Hydration: Fill the store with server data once per user login
+  const sessionUserId = session?.user?.id ? String(session.user.id) : null;
   useEffect(() => {
-    if (status !== 'authenticated' || !session?.user || isHydrating.current || isAuthPage) return;
+    if (
+      status !== 'authenticated' ||
+      !sessionUserId ||
+      isHydrating.current ||
+      hydratedUserIdRef.current === sessionUserId ||
+      isAuthPage
+    ) {
+      return;
+    }
 
     const fetchFullProgress = async () => {
       isHydrating.current = true;
@@ -81,6 +106,7 @@ export default function UserProgressSync() {
 
         if (response.ok) {
           const data = await response.json();
+          hydratedUserIdRef.current = sessionUserId;
           hydrate({
             completedIds: data.completedIds || [],
             visualizerProgress: data.visualizerProgress || {},
@@ -102,11 +128,19 @@ export default function UserProgressSync() {
     };
 
     fetchFullProgress();
-  }, [status, session, isAuthPage, clearStore, hydrate]);
+  }, [status, sessionUserId, isAuthPage, clearStore, hydrate]);
 
   // 2. Persistent Sync Logic
   const syncProgress = useCallback(async () => {
-    if (status !== 'authenticated' || isHydrating.current || isAuthPage) return;
+    if (
+      status !== 'authenticated' ||
+      isHydrating.current ||
+      isAuthPage ||
+      !sessionUserId ||
+      hydratedUserIdRef.current !== sessionUserId
+    ) {
+      return;
+    }
 
     const currentIds = JSON.stringify(completedIds);
     const currentProgress = JSON.stringify(visualizerProgress);
@@ -160,14 +194,13 @@ export default function UserProgressSync() {
     courseProgress,
     status,
     isAuthPage,
+    sessionUserId,
     clearStore,
   ]);
 
   // 3. Continuous Sync
   useEffect(() => {
     if (status !== 'authenticated' || isHydrating.current || isAuthPage) return;
-
-    if (isInitialMount.current && completedIds.length === 0) return;
 
     if (isInitialMount.current) {
       isInitialMount.current = false;
@@ -189,7 +222,15 @@ export default function UserProgressSync() {
   // 4. Lifecycle Sync: Immediate persistence on tab closure
   useEffect(() => {
     const handleExit = () => {
-      if (status !== 'authenticated' || isAuthPage) return;
+      if (
+        status !== 'authenticated' ||
+        isAuthPage ||
+        isHydrating.current ||
+        !sessionUserId ||
+        hydratedUserIdRef.current !== sessionUserId
+      ) {
+        return;
+      }
 
       const currentIds = JSON.stringify(completedIds);
       const currentProgress = JSON.stringify(visualizerProgress);
@@ -223,6 +264,13 @@ export default function UserProgressSync() {
             keepalive: true,
           }).catch(() => {});
         }
+
+        lastSynced.current = {
+          ids: currentIds,
+          progress: currentProgress,
+          algorithm: currentAlgorithmProgress,
+          course: currentCourseProgress,
+        };
       }
     };
 
@@ -236,7 +284,15 @@ export default function UserProgressSync() {
       window.removeEventListener('beforeunload', handleExit);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [completedIds, visualizerProgress, algorithmProgress, courseProgress, status, isAuthPage]);
+  }, [
+    completedIds,
+    visualizerProgress,
+    algorithmProgress,
+    courseProgress,
+    status,
+    isAuthPage,
+    sessionUserId,
+  ]);
 
   return null;
 }

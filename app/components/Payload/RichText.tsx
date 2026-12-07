@@ -1,5 +1,8 @@
 import React from 'react';
-import { RichText as PayloadRichText } from '@payloadcms/richtext-lexical/react';
+import {
+  RichText as PayloadRichText,
+  type JSXConvertersFunction,
+} from '@payloadcms/richtext-lexical/react';
 import ReactMarkdown from 'react-markdown';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -12,33 +15,74 @@ function extractTextFromLexical(node: any): string {
   return '';
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function hasStructuredLexicalNodes(node: any): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'code' || node.type === 'heading' || node.type === 'list') return true;
+  if (Array.isArray(node.children)) {
+    return node.children.some(hasStructuredLexicalNodes);
+  }
+  return false;
+}
+
+const lexicalConverters: JSXConvertersFunction = ({ defaultConverters }) => ({
+  ...defaultConverters,
+  code: ({
+    node,
+    nodesToJSX,
+  }: {
+    node: Record<string, unknown>;
+    nodesToJSX: (args: { nodes: never[] }) => React.ReactNode;
+  }) => {
+    const lang =
+      typeof node?.language === 'string' && node.language !== 'plain' ? node.language : '';
+    return (
+      <pre className="bg-[#11131c] text-gray-100 p-4 rounded-2xl overflow-x-auto text-xs sm:text-sm my-4 font-mono border border-white/10 shadow-lg">
+        <code className={lang ? `language-${lang}` : undefined}>
+          {Array.isArray(node?.children) ? nodesToJSX({ nodes: node.children as never[] }) : ''}
+        </code>
+      </pre>
+    );
+  },
+  'code-highlight': ({ node }: { node: Record<string, unknown> }) => (
+    <>{typeof node?.text === 'string' ? node.text : ''}</>
+  ),
+});
+
 function cleanMarkdownText(raw: string): string {
-  let text = raw.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
+  const normalized = raw.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
 
-  // Convert inline code blocks like "yaml apiVersion: ... | A fenti manifestum" into fenced blocks
-  text = text.replace(
-    /(?:^|\s*\|\s*)yaml\s+(apiVersion:[\s\S]*?)(?=\s*\|\s*[A-ZÁÉÍÓÖŐÚÜŰ#]|$)/g,
-    '\n\n```yaml\n$1\n```\n\n',
-  );
+  // Protect fenced code blocks and inline code spans before transforming delimiters/headings
+  const segments = normalized.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
 
-  // Convert pipe separators into double newlines for headings, bullets, numbers, code, or sentences
-  text = text.replace(/\s*\|\s*(?=[-#*`A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű0-9])/g, '\n\n');
-  text = text.replace(/\s*\|\s*/g, '\n\n');
+  const cleanedSegments = segments.map((segment) => {
+    if (segment.startsWith('```') || segment.startsWith('`')) {
+      return segment;
+    }
 
-  // Ensure headings start on new lines
-  text = text.replace(/([^\n])\s*(#{1,6}\s+)/g, '$1\n\n$2');
+    let text = segment;
 
-  // Ensure bullet points start on new lines
-  text = text.replace(/([^\n])\s*([-*]\s+)/g, '$1\n$2');
+    // Convert inline code blocks like "yaml apiVersion: ... | A fenti manifestum" into fenced blocks
+    text = text.replace(
+      /(?:^|\s*(?<!\|)\|(?!\|)\s*)yaml\s+(apiVersion:[\s\S]*?)(?=\s*(?<!\|)\|(?!\|)\s*[A-ZÁÉÍÓÖŐÚÜŰ#]|$)/g,
+      '\n\n```yaml\n$1\n```\n\n',
+    );
 
-  // Ensure numbered lists start on new lines
-  text = text.replace(/([^\n])\s*(\d+\.\s+)/g, '$1\n$2');
+    // Convert single pipe separators into double newlines without corrupting logical OR (||)
+    text = text.replace(/\s*(?<!\|)\|(?!\|)\s*(?=[-#*`A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű0-9])/g, '\n\n');
+    text = text.replace(/\s*(?<!\|)\|(?!\|)\s*/g, '\n\n');
 
-  return text.trim();
+    // Ensure headings start on new lines
+    text = text.replace(/([^\n])\s*(#{1,6}\s+)/g, '$1\n\n$2');
+
+    return text;
+  });
+
+  return cleanedSegments.join('').trim();
 }
 
 const MarkdownRenderer = ({ markdown }: { markdown: string }) => (
-  <div className="prose dark:prose-invert max-w-none text-base sm:text-lg leading-relaxed text-gray-800 dark:text-gray-200">
+  <div className="markdown-content max-w-none text-base sm:text-lg leading-relaxed text-gray-800 dark:text-gray-200">
     <ReactMarkdown
       components={{
         h1: ({ children }) => (
@@ -60,7 +104,12 @@ const MarkdownRenderer = ({ markdown }: { markdown: string }) => (
         ul: ({ children }) => <ul className="list-disc pl-5 mb-4 space-y-1.5">{children}</ul>,
         ol: ({ children }) => <ol className="list-decimal pl-5 mb-4 space-y-1.5">{children}</ol>,
         li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-        code({ className, children, ...props }) {
+        pre: ({ children }) => (
+          <pre className="bg-[#11131c] text-gray-100 p-4 rounded-2xl overflow-x-auto text-xs sm:text-sm my-4 font-mono border border-white/10 shadow-lg">
+            {children}
+          </pre>
+        ),
+        code({ className, children, node: _node, ...props }) {
           const match = /language-(\w+)/.exec(className || '');
           const isInline = !match && !String(children).includes('\n');
           if (isInline) {
@@ -74,11 +123,9 @@ const MarkdownRenderer = ({ markdown }: { markdown: string }) => (
             );
           }
           return (
-            <pre className="bg-[#11131c] text-gray-100 p-4 rounded-2xl overflow-x-auto text-xs sm:text-sm my-4 font-mono border border-white/10 shadow-lg">
-              <code className={className} {...props}>
-                {children}
-              </code>
-            </pre>
+            <code className={className} {...props}>
+              {children}
+            </code>
           );
         },
       }}
@@ -103,11 +150,11 @@ export function RichText({ content }: { content: any }) {
 
   if (data && typeof data === 'object' && data.root) {
     const rawLexicalText = extractTextFromLexical(data.root);
+    const pipeSegments = rawLexicalText.split(' | ').length - 1;
     // If the Lexical state is basically an unformatted pipe string (from legacy generator), render clean Markdown
     if (
-      rawLexicalText.includes(' | ') ||
-      rawLexicalText.includes(' |###') ||
-      rawLexicalText.includes(' |- ')
+      !hasStructuredLexicalNodes(data.root) &&
+      (pipeSegments >= 2 || rawLexicalText.includes(' |###') || rawLexicalText.includes(' |- '))
     ) {
       return <MarkdownRenderer markdown={cleanMarkdownText(rawLexicalText)} />;
     }
@@ -115,7 +162,8 @@ export function RichText({ content }: { content: any }) {
     return (
       <PayloadRichText
         data={data}
-        className="prose dark:prose-invert max-w-none text-base sm:text-lg leading-relaxed text-gray-800 dark:text-gray-200"
+        converters={lexicalConverters}
+        className="markdown-content max-w-none text-base sm:text-lg leading-relaxed text-gray-800 dark:text-gray-200"
       />
     );
   }

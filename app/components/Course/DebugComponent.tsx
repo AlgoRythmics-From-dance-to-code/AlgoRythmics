@@ -31,11 +31,32 @@ export default function DebugComponent({ phase, courseId, onMistake }: DebugComp
 
   const { trackEvent } = useAnalytics(undefined, 'debug', courseId);
 
-  const debugLines = (phase.debugCode || '').replace(/\\n/g, '\n').split('\n');
-  const expectedLines = (phase.expectedCode || '').replace(/\\n/g, '\n').split('\n');
+  const debugLines = React.useMemo(
+    () => (phase.debugCode || '').replace(/\\n/g, '\n').split('\n'),
+    [phase.debugCode],
+  );
+  const expectedLines = React.useMemo(
+    () => (phase.expectedCode || '').replace(/\\n/g, '\n').split('\n'),
+    [phase.expectedCode],
+  );
 
-  // Find which line is different (the bug)
-  const bugLineIndex = debugLines.findIndex((line, i) => line.trim() !== expectedLines[i]?.trim());
+  // Find all differing lines (the bugs); clamp to last line if expectedCode has extra lines at the end
+  const bugLineIndices = React.useMemo(() => {
+    const diffs = new Set<number>();
+    debugLines.forEach((line, i) => {
+      if (line.trim() !== expectedLines[i]?.trim()) {
+        diffs.add(i);
+      }
+    });
+    if (diffs.size === 0 && expectedLines.length > debugLines.length && debugLines.length > 0) {
+      diffs.add(debugLines.length - 1);
+    }
+    return diffs;
+  }, [debugLines, expectedLines]);
+  const primaryBugLineIndex = React.useMemo(
+    () => (bugLineIndices.size > 0 ? Math.min(...Array.from(bugLineIndices)) : -1),
+    [bugLineIndices],
+  );
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -58,6 +79,7 @@ export default function DebugComponent({ phase, courseId, onMistake }: DebugComp
       }),
       [debugLines, selectedIndex, confidence, evaluation, isDone],
     ),
+    !!isDone,
   );
 
   const { setCourseConfidenceRating } = useAlgorithmStore();
@@ -69,32 +91,42 @@ export default function DebugComponent({ phase, courseId, onMistake }: DebugComp
   };
 
   const checkBug = () => {
-    if (selectedIndex === null) return;
+    if (isDone || showFeedback || evaluation || selectedIndex === null) return;
 
-    const correct = selectedIndex === bugLineIndex;
+    const correct = bugLineIndices.has(selectedIndex);
     if (!correct) onMistake?.();
 
+    const isConfidenceEnabled = phase.askConfidence !== false;
+    const effectiveConfidence: ConfidenceLevel = isConfidenceEnabled ? confidence : 'medium';
     const maxPoints = phase.maxPoints ?? 10;
     const selectedLineText = debugLines[selectedIndex]?.trim();
-    const correctLineText = debugLines[bugLineIndex]?.trim();
+    const correctLineText =
+      primaryBugLineIndex >= 0 ? debugLines[primaryBugLineIndex]?.trim() : undefined;
 
-    const evalResult = evaluateConfidence({
+    const rawEvalResult = evaluateConfidence({
       isCorrect: correct,
-      confidence,
+      confidence: effectiveConfidence,
       basePoints: maxPoints,
       hintCopy: phase.hintCopy,
       summary: phase.summary,
       selectedAnswerText: selectedLineText,
       correctAnswerText: correctLineText,
     });
+    const evalResult: ConfidenceEvaluationResult = isConfidenceEnabled
+      ? rawEvalResult
+      : {
+          ...rawEvalResult,
+          bonusPoints: 0,
+          scoreMultiplier: 1.0,
+        };
     setEvaluation(evalResult);
 
     trackEvent('debug_checked', {
       phaseId: phase.phaseId,
       correct,
       selectedIndex,
-      bugLineIndex,
-      confidence,
+      bugLineIndex: primaryBugLineIndex,
+      confidence: isConfidenceEnabled ? effectiveConfidence : undefined,
       selectedLineText: debugLines[selectedIndex],
     });
 
@@ -116,7 +148,9 @@ export default function DebugComponent({ phase, courseId, onMistake }: DebugComp
 
     setShowFeedback(true);
     setCoursePhaseResult(courseId, phase.phaseId, correct ? 'success' : 'fail');
-    setCourseConfidenceRating(courseId, phase.phaseId, confidence);
+    if (isConfidenceEnabled) {
+      setCourseConfidenceRating(courseId, phase.phaseId, effectiveConfidence);
+    }
 
     if (correct || !evalResult.canRetry) {
       markCoursePhaseComplete(courseId, phase.phaseId);
@@ -152,28 +186,38 @@ export default function DebugComponent({ phase, courseId, onMistake }: DebugComp
         <div className="p-8 font-mono text-sm leading-relaxed overflow-x-auto">
           {debugLines.map((line, i) => {
             const isSelected = selectedIndex === i;
-            const isBug = i === bugLineIndex;
+            const isBug = bugLineIndices.has(i);
 
             let bgClass = 'hover:bg-white/5';
-            if (isSelected) bgClass = 'bg-[#269984]/20 border-[#269984]/40';
+            if (isDone && isBug) {
+              bgClass = 'bg-emerald-500/20 border-emerald-500/40';
+            } else if (isSelected) {
+              bgClass = 'bg-[#269984]/20 border-[#269984]/40';
+            }
             if (showFeedback) {
               if (isSelected && isBug) bgClass = 'bg-green-500/20 border-green-500/40';
               else if (isSelected) bgClass = 'bg-red-500/20 border-red-500/40';
             }
 
             return (
-              <div
+              <button
                 key={i}
+                type="button"
+                disabled={isDone || showFeedback || !!evaluation}
                 data-mascot-anchor={`debug-line-${i + 1}`}
                 onClick={() => handleLineClick(i)}
-                className={`group flex items-start gap-6 px-4 py-1.5 rounded-lg border border-transparent transition-all cursor-pointer ${bgClass}`}
+                className={`w-full text-left group flex items-start gap-6 px-4 py-1.5 rounded-lg border border-transparent transition-all cursor-pointer disabled:cursor-default ${bgClass}`}
               >
                 <span className="w-6 text-gray-600 text-right select-none">{i + 1}</span>
                 <span className="text-gray-300 whitespace-pre">{line}</span>
-                {!showFeedback && isSelected && (
-                  <Bug className="w-4 h-4 text-[#269984] ml-auto animate-pulse" />
+                {((!showFeedback && isSelected) || (isDone && isBug)) && (
+                  <Bug
+                    className={`w-4 h-4 ml-auto shrink-0 ${
+                      isDone && isBug ? 'text-emerald-400' : 'text-[#269984] animate-pulse'
+                    }`}
+                  />
                 )}
-              </div>
+              </button>
             );
           })}
         </div>

@@ -154,7 +154,9 @@ export function generateSelectionSortSteps(initialValues: number[]): SortStep[] 
   }
 
   // Last element is sorted automatically
-  sorted.push(arr.length - 1);
+  if (arr.length > 0) {
+    sorted.push(arr.length - 1);
+  }
   result.push({
     array: [...arr],
     activeIndices: [],
@@ -164,7 +166,7 @@ export function generateSelectionSortSteps(initialValues: number[]): SortStep[] 
     descriptionKey: 'visualizer.sorted_complete',
     comparisons,
     swapCount,
-    pass: arr.length - 1,
+    pass: Math.max(0, arr.length - 1),
     highlightLine: 8,
     variables: {
       comparisons,

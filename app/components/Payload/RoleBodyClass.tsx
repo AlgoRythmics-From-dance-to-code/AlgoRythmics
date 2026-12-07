@@ -32,13 +32,6 @@ export default function RoleBodyClass() {
     }
   }, []);
 
-  const statsText =
-    locale === 'en'
-      ? 'Pedagogical Statistics'
-      : locale === 'ro'
-        ? 'Statistici Pedagogice'
-        : 'Pedagógiai Statisztikák';
-
   const backText =
     locale === 'en'
       ? 'Back to Main Page'
@@ -48,25 +41,6 @@ export default function RoleBodyClass() {
 
   return (
     <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      <Link
-        href="/admin-statistics"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '8px 12px',
-          borderRadius: '8px',
-          backgroundColor: '#269984',
-          color: '#ffffff',
-          fontWeight: 600,
-          fontSize: '13px',
-          textDecoration: 'none',
-          boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-        }}
-      >
-        <span>📊</span>
-        <span>{statsText}</span>
-      </Link>
       <Link
         href="/"
         style={{

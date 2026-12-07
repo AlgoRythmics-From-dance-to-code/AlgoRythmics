@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeTeacherOrAdmin } from '@/lib/ai/aiAuthHelper';
+import { ROLES } from '@/lib/constants';
 import {
   callOpenRouterStructured,
   localizedStringSchema,
@@ -135,17 +136,24 @@ export async function POST(req: NextRequest) {
     }
 
     const phaseView = phase.sourceView || 'control';
-    const phaseTitleHu =
-      typeof phase.title === 'object' ? phase.title.hu : String(phase.title || '');
-    const phaseSummaryHu =
-      typeof phase.summary === 'object' ? phase.summary.hu : String(phase.summary || '');
+    const extractPhaseText = (val: unknown): string => {
+      if (val && typeof val === 'object') {
+        const obj = val as Record<string, unknown>;
+        return String(obj.hu || obj.en || obj.ro || '');
+      }
+      return typeof val === 'string' ? val : String(val || '');
+    };
+    const phaseTitleHu = extractPhaseText(phase.title);
+    const phaseSummaryHu = extractPhaseText(phase.summary);
     const courseTopic = courseContext.topic || 'Általános témakör';
     const courseDifficulty = courseContext.difficulty || 'Beginner';
 
-    const systemPrompt = `You are an expert interactive educator and pedagogical designer across any topic (computer science, programming, general STEM, mathematics, humanities, languages, etc.).
-Generate rich, high-quality, engaging interactive educational content for a specific single learning phase in a course.
-You MUST provide high-quality localized translations for all 3 languages: Hungarian ("hu"), English ("en"), and Romanian ("ro").
-Never output empty translations or English text inside Hungarian or Romanian fields.`;
+    const systemPrompt = `You are an expert interactive educator and pedagogical designer.
+Generate rich, high-quality interactive educational content for a single course learning phase.
+Rules:
+- High-quality translations: Provide natural Hungarian ("hu"), English ("en"), and Romanian ("ro"). Never output empty translations.
+- Conciseness: Keep summaries, hints, and explanations brief and punchy (1-2 sentences). Clarity over verbose text.
+- Adhere strictly to the requested JSON schema.`;
 
     let viewSpecificInstructions = '';
     switch (phaseView) {
@@ -225,8 +233,13 @@ ${viewSpecificInstructions}
 Generate the detailed phase content matching the requested schema. Provide natural, friendly mascot mentoring lines and hints in all 3 languages (hu, en, ro).
 `;
 
+    const requestedModel =
+      user.role === ROLES.ADMIN && typeof model === 'string' && model.trim()
+        ? model.trim()
+        : undefined;
+
     const { data: rawPhase, modelUsed } = await callOpenRouterStructured<SinglePhaseRaw>({
-      model,
+      model: requestedModel,
       systemPrompt,
       userPrompt,
       schema: singlePhaseSchema,
@@ -241,7 +254,12 @@ Generate the detailed phase content matching the requested schema. Provide natur
       sourceView: phaseView,
       sourceAlgorithmId: phase.sourceAlgorithmId || 'bubble-sort',
       summary: sanitizeLocalizedField(rawPhase.summary, phaseSummaryHu || ''),
-      maxPoints: Number(phase.maxPoints) || 10,
+      maxPoints:
+        phase.maxPoints !== undefined &&
+        phase.maxPoints !== null &&
+        Number.isFinite(Number(phase.maxPoints))
+          ? Math.max(0, Number(phase.maxPoints))
+          : 10,
       mascotLine: sanitizeLocalizedField(rawPhase.mascotLine, 'Figyeld meg a lépéseket!'),
       mascotMistakeLine: sanitizeLocalizedField(
         rawPhase.mascotMistakeLine,
@@ -257,14 +275,20 @@ Generate the detailed phase content matching the requested schema. Provide natur
         : undefined,
       customVideoId: rawPhase.customVideoId?.trim() || phase.customVideoId || '',
       quiz: Array.isArray(rawPhase.quiz)
-        ? rawPhase.quiz.map((q) => ({
-            question: sanitizeLocalizedField(q.question, 'Kérdés'),
-            options: (q.options || []).map((o) => ({
+        ? rawPhase.quiz.map((q) => {
+            const options = (q.options || []).map((o) => ({
               option: sanitizeLocalizedField(o.option, 'Válasz'),
-            })),
-            correctIndex: Math.max(0, Number(q.correctIndex) || 0),
-            explanation: sanitizeLocalizedField(q.explanation, 'Magyarázat'),
-          }))
+            }));
+            return {
+              question: sanitizeLocalizedField(q.question, 'Kérdés'),
+              options,
+              correctIndex: Math.min(
+                Math.max(0, Number(q.correctIndex) || 0),
+                Math.max(0, options.length - 1),
+              ),
+              explanation: sanitizeLocalizedField(q.explanation, 'Magyarázat'),
+            };
+          })
         : undefined,
       matching: Array.isArray(rawPhase.matching)
         ? rawPhase.matching.map((m) => ({

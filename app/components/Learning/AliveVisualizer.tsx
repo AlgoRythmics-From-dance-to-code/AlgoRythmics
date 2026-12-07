@@ -1,14 +1,23 @@
 'use client';
 
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { motion, AnimatePresence, Reorder, PanInfo } from 'framer-motion';
-import { Play, Trash2, HelpCircle, CheckCircle, XCircle, AlertTriangle } from 'lucide-react';
+import {
+  Play,
+  Trash2,
+  HelpCircle,
+  CheckCircle,
+  XCircle,
+  AlertTriangle,
+  Loader2,
+} from 'lucide-react';
 import { useAnalytics } from '../../hooks/useAnalytics';
+import { useSession } from 'next-auth/react';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { getAlgorithmNodes, type AlgorithmNode } from '../../../lib/algorithms/nodeDefinitions';
 import {
   getCodePatterns,
-  analyzeCode,
+  analyzeCodeAsync,
   type CodeAnalysisResult,
 } from '../../../lib/algorithms/codeAnalysis';
 import { useAlgorithmStore, type AlgorithmProgress } from '../../store/useAlgorithmStore';
@@ -16,6 +25,59 @@ import { useReportMascotScreen } from '../Course/MascotScreenContext';
 
 const DROP_THRESHOLD = 50; // pixels
 const EMPTY_PROGRESS: Readonly<Partial<AlgorithmProgress>> = Object.freeze({});
+
+function formatAliveExecutionError(
+  rawError: string | undefined,
+  t: (key: string) => string,
+): string {
+  if (!rawError) return t('alive.errors.runtime_error');
+
+  if (rawError.startsWith('Végtelen ciklus')) {
+    return t('alive.errors.infinite_loop');
+  }
+  if (rawError.startsWith('Időtúllépés')) {
+    return t('alive.errors.timeout');
+  }
+
+  const missingFnMatch = rawError.match(/Kérlek hozz létre egy '([^']+)' nevű függvényt!/);
+  if (missingFnMatch) {
+    return t('alive.errors.missing_fn').replace('{fnName}', missingFnMatch[1]);
+  }
+
+  const searchMatch = rawError.match(
+    /Hiba: Hibás keresési eredmény! Kapott: (.*), Várt index pl\.: (.*)/,
+  );
+  if (searchMatch) {
+    return t('alive.errors.search_mismatch')
+      .replace('{received}', searchMatch[1])
+      .replace('{expected}', searchMatch[2]);
+  }
+
+  if (rawError.includes('nem tömböt adott vissza')) {
+    return t('alive.errors.not_array');
+  }
+  if (rawError.includes('mérete nem egyezik')) {
+    return t('alive.errors.length_mismatch');
+  }
+
+  const sortMatch = rawError.match(
+    /Hiba: A tömb nem lett megfelelően rendezve\. Eredményed: \[(.*)\] Várható: \[(.*)\]/,
+  );
+  if (sortMatch) {
+    return t('alive.errors.sort_mismatch')
+      .replace('{received}', sortMatch[1])
+      .replace('{expected}', sortMatch[2]);
+  }
+
+  if (
+    rawError === 'Szintaktikai vagy futási hiba történt.' ||
+    rawError === 'Nem sikerült elindítani a végrehajtó környezetet.'
+  ) {
+    return t('alive.errors.runtime_error');
+  }
+
+  return rawError;
+}
 
 interface AliveVisualizerProps {
   algorithmId: string;
@@ -26,6 +88,7 @@ type Mode = 'code' | 'nodes';
 
 export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisualizerProps) {
   const { t } = useLocale();
+  const { status: sessionStatus } = useSession();
   const { trackEvent, updateProgress } = useAnalytics(algorithmId, 'alive');
   const { algorithmProgress, resetAlgorithmProgressTab } = useAlgorithmStore();
   const progress = algorithmProgress[algorithmId] || EMPTY_PROGRESS;
@@ -49,10 +112,12 @@ export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisuali
       }),
       [algorithmId, mode, helpUsed, progress],
     ),
+    !!progress.aliveCompleted,
   );
 
   // Unified Reset Function for the component
   const handleReset = useCallback(() => {
+    setHelpUsed(false);
     // 1. Update local store
     resetAlgorithmProgressTab(algorithmId, 'alive');
 
@@ -60,6 +125,7 @@ export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisuali
     updateProgress(
       {
         aliveCompleted: false,
+        aliveHelpUsed: false,
         aliveBestScore: 0,
         aliveCodeSubmissions: 0,
         aliveLastCode: '',
@@ -69,24 +135,26 @@ export default function AliveVisualizer({ algorithmId, onMistake }: AliveVisuali
       true, // syncNow
     );
 
-    // 3. Immediate Sync to Backend (Comprehensive)
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [algorithmId]: store.algorithmProgress[algorithmId],
-        },
-      }),
-    }).catch((err) => console.error('[Alive] Failed to sync reset:', err));
+    // 3. Immediate Sync to Backend when authenticated
+    if (sessionStatus === 'authenticated') {
+      const store = useAlgorithmStore.getState();
+      fetch('/api/account/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          completedIds: store.completedIds,
+          visualizerProgress: store.visualizerProgress,
+          algorithmProgress: {
+            [algorithmId]: store.algorithmProgress[algorithmId],
+          },
+        }),
+      }).catch((err) => console.error('[Alive] Failed to sync reset:', err));
+    }
 
     trackEvent('alive_reset');
     startTime.current = Date.now();
     lastTickRef.current = Date.now();
-  }, [algorithmId, resetAlgorithmProgressTab, trackEvent, updateProgress]);
+  }, [algorithmId, resetAlgorithmProgressTab, sessionStatus, trackEvent, updateProgress]);
 
   const progressRef = useRef(progress);
   React.useEffect(() => {
@@ -165,66 +233,103 @@ function CodeMode({
   t,
   onMistake,
 }: CodeModeProps) {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => progress?.aliveLastCode || '');
   const [result, setResult] = useState<CodeAnalysisResult | null>(null);
-  const [submissions, setSubmissions] = useState(0);
+  const [submissions, setSubmissions] = useState(() => progress?.aliveCodeSubmissions || 0);
+  const [isRunning, setIsRunning] = useState(false);
+  const runIdRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const prevAlgoIdRef = useRef(algorithmId);
+  const hasHydratedCodeRef = useRef(Boolean(progress?.aliveLastCode));
+
+  // Restore saved code if store hydrates once or algorithmId changes (without blocking manual clear)
+  useEffect(() => {
+    if (prevAlgoIdRef.current !== algorithmId) {
+      prevAlgoIdRef.current = algorithmId;
+      hasHydratedCodeRef.current = Boolean(progress?.aliveLastCode);
+      setCode(progress?.aliveLastCode || '');
+      setSubmissions(progress?.aliveCodeSubmissions || 0);
+      setResult(null);
+    } else if (!hasHydratedCodeRef.current && progress?.aliveLastCode) {
+      hasHydratedCodeRef.current = true;
+      setCode(progress.aliveLastCode);
+    }
+  }, [algorithmId, progress?.aliveLastCode, progress?.aliveCodeSubmissions]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      runIdRef.current += 1;
+    };
+  }, []);
 
   const patterns = useMemo(() => getCodePatterns(algorithmId), [algorithmId]);
 
-  const handleRun = useCallback(() => {
-    if (!patterns) return;
+  const handleRun = useCallback(async () => {
+    if (!patterns || isRunning) return;
 
-    const analysis = analyzeCode(code, patterns, algorithmId);
-    setResult(analysis);
-    setSubmissions((s) => s + 1);
+    const runId = ++runIdRef.current;
+    setIsRunning(true);
 
-    trackEvent('alive_code_submit', {
-      code,
-      score: analysis.score,
-      isCorrect: analysis.isCorrect,
-      matched: analysis.matched,
-      missing: analysis.missing,
-      attempt: submissions + 1,
-    });
+    try {
+      const analysis = await analyzeCodeAsync(code, patterns, algorithmId);
+      if (!isMountedRef.current || runIdRef.current !== runId) return;
 
-    const bestScore = Math.max(progress?.aliveBestScore || 0, analysis.score);
+      const attemptNum = submissions + 1;
+      setResult(analysis);
+      setSubmissions(attemptNum);
 
-    if (analysis.isCorrect) {
-      trackEvent('alive_code_success', {
+      trackEvent('alive_code_submit', {
         code,
-        attempts: submissions + 1,
-        timeMs: Date.now() - startTime,
-      });
-      updateProgress({
-        aliveCompleted: true,
-        aliveHelpUsed: helpUsed,
-        aliveCodeSubmissions: submissions + 1,
-        aliveLastCode: code,
-        aliveBestScore: bestScore,
-        aliveCompletedAt: new Date().toISOString(),
-      });
-    } else {
-      onMistake?.();
-      trackEvent('alive_code_error', {
-        missing: analysis.missing,
         score: analysis.score,
+        isCorrect: analysis.isCorrect,
+        matched: analysis.matched,
+        missing: analysis.missing,
+        attempt: attemptNum,
       });
 
-      const meetsCompletionThreshold = analysis.score >= 50;
-      const isNewlyCompleted = meetsCompletionThreshold && !progress?.aliveCompleted;
+      const bestScore = Math.max(progress?.aliveBestScore || 0, analysis.score);
 
-      updateProgress({
-        aliveCompleted: meetsCompletionThreshold || (progress?.aliveCompleted ?? false),
-        aliveLastCode: code,
-        aliveBestScore: bestScore,
-        aliveCodeSubmissions: submissions + 1,
-        aliveLastActivityAt: new Date().toISOString(),
-        ...(isNewlyCompleted ? { aliveCompletedAt: new Date().toISOString() } : {}),
-      });
+      if (analysis.isCorrect) {
+        trackEvent('alive_code_success', {
+          code,
+          attempts: attemptNum,
+          timeMs: Date.now() - startTime,
+        });
+        updateProgress({
+          aliveCompleted: true,
+          aliveHelpUsed: helpUsed,
+          aliveCodeSubmissions: attemptNum,
+          aliveLastCode: code,
+          aliveBestScore: bestScore,
+          aliveCompletedAt: new Date().toISOString(),
+        });
+      } else {
+        onMistake?.();
+        trackEvent('alive_code_error', {
+          missing: analysis.missing,
+          score: analysis.score,
+        });
+
+        updateProgress({
+          aliveCompleted: progress?.aliveCompleted ?? false,
+          aliveLastCode: code,
+          aliveBestScore: bestScore,
+          aliveCodeSubmissions: attemptNum,
+          aliveLastActivityAt: new Date().toISOString(),
+        });
+      }
+    } finally {
+      if (isMountedRef.current && runIdRef.current === runId) {
+        setIsRunning(false);
+      }
     }
   }, [
     code,
     patterns,
+    isRunning,
     algorithmId,
     submissions,
     startTime,
@@ -237,8 +342,11 @@ function CodeMode({
   ]);
 
   const handleClear = () => {
+    runIdRef.current += 1;
+    setIsRunning(false);
     setCode('');
     setResult(null);
+    setSubmissions(0);
     handleReset();
   };
 
@@ -295,15 +403,17 @@ function CodeMode({
           <div className="w-3 h-3 rounded-full bg-green-500/60" />
           <span className="ml-3 text-xs font-mono text-gray-500">JavaScript</span>
         </div>
-        <div className="relative">
+        <div className="relative overflow-hidden">
           {/* Line numbers */}
-          <div className="absolute left-0 top-0 bottom-0 w-10 bg-[#1a1a2e] dark:bg-[#0a0a0a] border-r border-white/5 flex flex-col items-end pr-2 pt-4 pointer-events-none">
+          <div
+            ref={gutterRef}
+            className="absolute left-0 top-0 bottom-0 w-10 bg-[#1a1a2e] dark:bg-[#0a0a0a] border-r border-white/5 flex flex-col items-end pr-2 pt-4 pb-4 overflow-hidden pointer-events-none select-none"
+          >
             {code.split('\n').map((_, i) => (
-              <span key={i} className="text-xs font-mono text-gray-600 leading-6">
+              <span key={i} className="text-xs font-mono text-gray-600 leading-6 shrink-0">
                 {i + 1}
               </span>
             ))}
-            {code === '' && <span className="text-xs font-mono text-gray-600 leading-6">1</span>}
           </div>
           <textarea
             data-mascot-anchor="alive-code-editor"
@@ -312,9 +422,14 @@ function CodeMode({
               setCode(e.target.value);
               setResult(null);
             }}
+            onScroll={(e) => {
+              if (gutterRef.current) {
+                gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+              }
+            }}
             placeholder={t('alive.placeholder')}
             spellCheck={false}
-            className="w-full min-h-[300px] p-4 pl-14 bg-transparent text-gray-200 font-mono text-sm leading-6 resize-y outline-none placeholder:text-gray-600"
+            className="w-full min-h-[300px] max-h-[500px] p-4 pl-14 bg-transparent text-gray-200 font-mono text-sm leading-6 resize-y outline-none placeholder:text-gray-600"
           />
         </div>
       </div>
@@ -324,10 +439,14 @@ function CodeMode({
         <button
           data-mascot-anchor="alive-run-btn"
           onClick={handleRun}
-          disabled={!code.trim()}
+          disabled={!code.trim() || isRunning}
           className="flex items-center gap-2 px-6 py-3 rounded-2xl font-montserrat font-bold text-sm bg-[#269984] text-white shadow-lg shadow-[#269984]/20 hover:bg-[#1f7a6a] transition-all active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed"
         >
-          <Play className="w-4 h-4 fill-current" />
+          {isRunning ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Play className="w-4 h-4 fill-current" />
+          )}
           {t('alive.run')}
         </button>
         <button
@@ -406,7 +525,9 @@ function CodeMode({
                     ) : (
                       <div className="flex items-start gap-2 text-red-600 dark:text-red-400 bg-red-500/5 p-2 rounded-lg border border-red-500/10">
                         <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                        <span className="text-xs font-bold font-mono">{result.executionError}</span>
+                        <span className="text-xs font-bold font-mono">
+                          {formatAliveExecutionError(result.executionError, t)}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -451,6 +572,17 @@ function NodeMode({
   const [result, setResult] = useState<'correct' | 'incorrect' | null>(null);
   const [attempts, setAttempts] = useState(0);
   const programRef = React.useRef<HTMLDivElement>(null);
+  const prevNodeAlgoIdRef = React.useRef(algorithmId);
+
+  useEffect(() => {
+    if (prevNodeAlgoIdRef.current !== algorithmId) {
+      prevNodeAlgoIdRef.current = algorithmId;
+      setPalette(shuffledPalette);
+      setProgram([]);
+      setResult(null);
+      setAttempts(0);
+    }
+  }, [algorithmId, shuffledPalette]);
 
   // Drag interaction states
   const [draggingNode, setDraggingNode] = useState<AlgorithmNode | null>(null);
@@ -606,6 +738,7 @@ function NodeMode({
     setProgram([]);
     setPalette([...allNodes].sort(() => Math.random() - 0.5));
     setResult(null);
+    setAttempts(0);
     handleReset();
   };
 

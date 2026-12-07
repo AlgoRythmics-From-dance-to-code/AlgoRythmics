@@ -32,7 +32,6 @@ const RACING_ALGORITHMS = [
   { id: 'merge-sort', nameKey: 'algorithms.list.merge-sort.name', complexity: 'O(n log n)' },
   { id: 'quick-sort', nameKey: 'algorithms.list.quick-sort.name', complexity: 'O(n log n)' },
   { id: 'heap-sort', nameKey: 'algorithms.list.heap-sort.name', complexity: 'O(n log n)' },
-  { id: 'bogosort', nameKey: 'algorithms.list.bogosort.name', complexity: 'O(n! · n)' },
 ];
 
 export default function BigOClient() {
@@ -41,26 +40,37 @@ export default function BigOClient() {
   const router = useRouter();
 
   const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.hash) {
-      const hash = window.location.hash;
-      const el = document.querySelector(hash);
-      if (el) {
-        setTimeout(() => {
-          el.scrollIntoView({ behavior: 'smooth' });
-        }, 150);
-      }
-    }
-  }, []);
+  const hasScrolledHashRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   useEffect(() => {
+    if (!mounted || status !== 'authenticated' || hasScrolledHashRef.current) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (typeof window !== 'undefined' && window.location.hash.length > 1) {
+      try {
+        const id = decodeURIComponent(window.location.hash.slice(1));
+        const el = document.getElementById(id);
+        if (el) {
+          hasScrolledHashRef.current = true;
+          timer = setTimeout(() => {
+            el.scrollIntoView({ behavior: 'smooth' });
+          }, 150);
+        }
+      } catch {
+        // Ignore malformed hash fragments
+      }
+    }
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [mounted, status]);
+
+  useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/login');
+      router.push('/login?callbackUrl=%2Fbig-o');
     }
   }, [status, router]);
 
@@ -99,9 +109,16 @@ export default function BigOClient() {
     stepRightRef.current = currentStepRight;
   }, [currentStepRight]);
 
-  // Math Helper for graph values: Stirling's approximation to ensure a smooth, continuous factorial curve
+  // Exact iterative factorial for integers (and Stirling approximation for fractional plot points)
   const factorial = (num: number): number => {
     if (num <= 1) return 1;
+    if (Number.isInteger(num)) {
+      let res = 1;
+      for (let i = 2; i <= num && i <= 171; i++) {
+        res *= i;
+      }
+      return res;
+    }
     const e = Math.E;
     const pi = Math.PI;
     return Math.sqrt(2 * pi * num) * Math.pow(num / e, num);
@@ -348,6 +365,24 @@ export default function BigOClient() {
     currentOpsRightRef.current = 0;
   };
 
+  const toggleRacePlayback = () => {
+    if (!isRunning) {
+      const finalL = stepsLeft[stepsLeft.length - 1];
+      const finalR = stepsRight[stepsRight.length - 1];
+      const totalOpsL = (finalL?.comparisons || 0) + (finalL?.swapCount || 0);
+      const totalOpsR = (finalR?.comparisons || 0) + (finalR?.swapCount || 0);
+      if (currentOpsLeftRef.current >= totalOpsL && currentOpsRightRef.current >= totalOpsR) {
+        setCurrentStepLeft(0);
+        setCurrentStepRight(0);
+        currentOpsLeftRef.current = 0;
+        currentOpsRightRef.current = 0;
+      }
+      setIsRunning(true);
+    } else {
+      setIsRunning(false);
+    }
+  };
+
   // Get active step info
   const activeLeftStepObj = stepsLeft[currentStepLeft] || {
     array: [],
@@ -447,7 +482,7 @@ export default function BigOClient() {
     }
   };
 
-  if (!mounted || status === 'loading') {
+  if (!mounted || status !== 'authenticated') {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="animate-spin rounded-full h-10 w-10 border-2 border-[#269984] border-t-transparent"></div>
@@ -634,59 +669,81 @@ export default function BigOClient() {
                   })}
 
                   {/* Glowing points on curves at active N */}
-                  {complexityClasses.map((cClass) => {
-                    const isHidden = hiddenCurves.includes(cClass.id);
-                    if (isHidden) return null;
+                  <g clipPath="url(#graph-clip)">
+                    {complexityClasses.map((cClass) => {
+                      const isHidden = hiddenCurves.includes(cClass.id);
+                      if (isHidden) return null;
 
-                    const val = cClass.formula(nValue);
-                    if (val > plotYDomain + 50) return null; // off chart
+                      const val = cClass.formula(nValue);
+                      if (!Number.isFinite(val) || val > plotYDomain * 2) return null; // off chart
 
-                    const isHighlighted = highlightedCurve === cClass.id;
-                    const isHovered = hoveredCurve === cClass.id;
-                    const opacity = isHovered
-                      ? 1
-                      : highlightedCurve
-                        ? isHighlighted
-                          ? 1
-                          : 0.2
-                        : 0.9;
-                    const r = isHovered ? 7 : isHighlighted ? 6 : 4;
+                      const isHighlighted = highlightedCurve === cClass.id;
+                      const isHovered = hoveredCurve === cClass.id;
+                      const opacity = isHovered
+                        ? 1
+                        : highlightedCurve
+                          ? isHighlighted
+                            ? 1
+                            : 0.2
+                          : 0.9;
+                      const r = isHovered ? 7 : isHighlighted ? 6 : 4;
 
-                    return (
-                      <g
-                        key={`dot-${cClass.id}`}
-                        opacity={opacity}
-                        className="transition-all duration-200 cursor-pointer"
-                        onMouseEnter={() => setHoveredCurve(cClass.id)}
-                        onMouseLeave={() => setHoveredCurve(null)}
-                        onClick={() => selectComplexityCurve(cClass.id)}
-                      >
-                        <circle cx={getSvgX(nValue)} cy={getSvgY(val)} r={r} fill={cClass.color} />
-                        {(isHighlighted || isHovered) && (
+                      return (
+                        <g
+                          key={`dot-${cClass.id}`}
+                          opacity={opacity}
+                          className="transition-all duration-200 cursor-pointer"
+                          onMouseEnter={() => setHoveredCurve(cClass.id)}
+                          onMouseLeave={() => setHoveredCurve(null)}
+                          onClick={() => selectComplexityCurve(cClass.id)}
+                        >
                           <circle
                             cx={getSvgX(nValue)}
                             cy={getSvgY(val)}
-                            r={r + 4}
-                            fill="none"
-                            stroke={cClass.color}
-                            strokeWidth={1.5}
-                            opacity={0.6}
+                            r={r}
+                            fill={cClass.color}
                           />
-                        )}
-                      </g>
-                    );
-                  })}
+                          {(isHighlighted || isHovered) && (
+                            <circle
+                              cx={getSvgX(nValue)}
+                              cy={getSvgY(val)}
+                              r={r + 4}
+                              fill="none"
+                              stroke={cClass.color}
+                              strokeWidth={1.5}
+                              opacity={0.6}
+                            />
+                          )}
+                        </g>
+                      );
+                    })}
+                  </g>
                 </svg>
 
                 {/* SVG Tooltip on Hover */}
-                {hoveredCurve && (
-                  <div className="absolute top-4 right-4 bg-black/80 text-white text-xs px-3 py-1.5 rounded-xl border border-white/10 font-montserrat shadow-lg pointer-events-none backdrop-blur-md">
-                    <span className="font-bold">{hoveredCurve}</span>
-                    <span className="opacity-75 font-normal ml-2">
-                      ({t(complexityClasses.find((c) => c.id === hoveredCurve)?.descKey || '')})
-                    </span>
-                  </div>
-                )}
+                {hoveredCurve &&
+                  (() => {
+                    const hoveredObj = complexityClasses.find((c) => c.id === hoveredCurve);
+                    const rawOps = hoveredObj ? hoveredObj.formula(nValue) : 0;
+                    const formattedTooltipOps = !Number.isFinite(rawOps)
+                      ? '∞'
+                      : rawOps >= 1e21
+                        ? rawOps.toExponential(2).replace('e+', ' × 10^')
+                        : Math.round(rawOps).toLocaleString();
+                    return (
+                      <div className="absolute top-4 right-4 bg-black/85 text-white text-xs px-3.5 py-2 rounded-xl border border-white/15 font-montserrat shadow-lg pointer-events-none backdrop-blur-md flex flex-col gap-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold">{hoveredObj?.label || hoveredCurve}</span>
+                          <span className="opacity-75 font-normal">
+                            ({t(hoveredObj?.descKey || '')})
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono text-[#3dd9b8]">
+                          N={nValue} → {formattedTooltipOps}
+                        </span>
+                      </div>
+                    );
+                  })()}
               </div>
             </div>
 
@@ -729,7 +786,9 @@ export default function BigOClient() {
                   min="1"
                   max="60"
                   value={nValue}
-                  onChange={(e) => setNValue(parseInt(e.target.value))}
+                  onChange={(e) =>
+                    setNValue(Math.max(1, Math.min(plotXDomain, parseInt(e.target.value, 10) || 1)))
+                  }
                   className="w-full accent-[#269984] h-2 bg-gray-100 dark:bg-white/10 rounded-lg appearance-none cursor-pointer focus:outline-none transition-all duration-300"
                 />
                 <div className="flex justify-between text-[10px] font-montserrat font-bold text-gray-400 mt-1 px-0.5">
@@ -988,7 +1047,7 @@ export default function BigOClient() {
             <div className="flex flex-col sm:flex-row items-center justify-between border-t border-gray-200/50 dark:border-white/5 pt-6 mt-6 gap-4">
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setIsRunning(!isRunning)}
+                  onClick={toggleRacePlayback}
                   className={`px-8 py-3.5 rounded-2xl font-montserrat font-bold text-sm flex items-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer ${
                     isRunning
                       ? 'bg-amber-600 text-white shadow-amber-600/20'

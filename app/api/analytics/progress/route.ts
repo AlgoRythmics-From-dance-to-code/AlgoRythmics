@@ -2,42 +2,12 @@ import { NextResponse } from 'next/server';
 import { auth } from '../../../../auth';
 import { getPayloadInstance } from '../../../../lib/payload';
 import type { AlgorithmProgress } from '../../../../payload-types';
-
-function normalizeMonotonicTimeFields(
-  existing: AlgorithmProgress | null | undefined,
-  updates: Partial<AlgorithmProgress>,
-) {
-  if (!existing) return;
-  const existingRecord = existing as unknown as Record<string, unknown>;
-  const updateRecord = updates as unknown as Record<string, unknown>;
-
-  for (const [key, value] of Object.entries(updateRecord)) {
-    if (key === 'totalTimeSpentMs' || !key.endsWith('TimeMs') || typeof value !== 'number') {
-      continue;
-    }
-    const existingValue = existingRecord[key];
-    updateRecord[key] = Math.max(typeof existingValue === 'number' ? existingValue : 0, value);
-  }
-}
-
-function computeTotalTimeSpentMs(
-  existing: AlgorithmProgress | null | undefined,
-  updates: Partial<AlgorithmProgress>,
-) {
-  const mergedRecord = {
-    ...((existing as unknown as Record<string, unknown> | null | undefined) || {}),
-    ...(updates as unknown as Record<string, unknown>),
-  };
-
-  let total = 0;
-  for (const [key, value] of Object.entries(mergedRecord)) {
-    if (key === 'totalTimeSpentMs' || !key.endsWith('TimeMs') || typeof value !== 'number') {
-      continue;
-    }
-    total += value;
-  }
-  return total;
-}
+import {
+  VALID_ALGORITHM_IDS,
+  sanitizeAlgorithmProgressUpdates,
+  mergeAlgorithmProgressUpdates,
+  computeAlgorithmAggregates,
+} from '../../../../lib/algorithms/progressHelper';
 
 /**
  * GET /api/analytics/progress?algorithmId=bubble-sort
@@ -49,16 +19,20 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const userId = Number(session.user.id);
+  if (!Number.isFinite(userId)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const { searchParams } = new URL(req.url);
   const algorithmId = searchParams.get('algorithmId');
 
-  if (!algorithmId) {
-    return NextResponse.json({ error: 'algorithmId is required' }, { status: 400 });
+  if (!algorithmId || !VALID_ALGORITHM_IDS.has(algorithmId)) {
+    return NextResponse.json({ error: 'Valid algorithmId is required' }, { status: 400 });
   }
 
   try {
     const payload = await getPayloadInstance();
-    const userId = Number(session.user.id);
 
     const { docs } = await payload.find({
       collection: 'algorithm-progress',
@@ -90,22 +64,31 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  try {
-    const { algorithmId, updates } = await req.json();
+  const userId = Number(session.user.id);
+  if (!Number.isFinite(userId)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
 
-    if (!algorithmId || !updates || typeof updates !== 'object') {
+  try {
+    const { algorithmId, updates: rawUpdates } = await req.json();
+
+    if (
+      typeof algorithmId !== 'string' ||
+      !VALID_ALGORITHM_IDS.has(algorithmId) ||
+      !rawUpdates ||
+      typeof rawUpdates !== 'object'
+    ) {
       return NextResponse.json(
-        { error: 'algorithmId and updates object are required' },
+        { error: 'Valid algorithmId and updates object are required' },
         { status: 400 },
       );
     }
 
-    // Ignore identity fields from updates to prevent overriding
-    delete updates.user;
-    delete updates.algorithmId;
+    const { updates, resetFlags } = sanitizeAlgorithmProgressUpdates(
+      rawUpdates as Record<string, unknown>,
+    );
 
     const payload = await getPayloadInstance();
-    const userId = Number(session.user.id);
 
     // Find existing record
     const { docs } = await payload.find({
@@ -118,71 +101,19 @@ export async function POST(req: Request) {
     });
 
     const now = new Date().toISOString();
-
-    // Compute aggregates based on merged data
     const existing = docs.length > 0 ? (docs[0] as AlgorithmProgress) : undefined;
 
-    // Protect boolean completion flags from regression (stale client sending false when server has true)
-    const completionFlags = [
-      'videoWatched',
-      'animationCompleted',
-      'controlCompleted',
-      'createCompleted',
-      'aliveCompleted',
-    ] as const;
-    if (existing) {
-      const existingRecord = existing as unknown as Record<string, unknown>;
-      for (const flag of completionFlags) {
-        if (existingRecord[flag] === true && updates[flag] === false) {
-          delete updates[flag];
-        }
-      }
-    }
+    mergeAlgorithmProgressUpdates(existing, updates, resetFlags);
 
-    const merged = { ...(existing || {}), ...updates };
-
-    let overall = 0;
-    if (merged.videoWatched) overall += 20;
-    if (merged.animationCompleted) overall += 20;
-    if (merged.controlCompleted) overall += 20;
-    if (merged.createCompleted) overall += 20;
-    if (merged.aliveCompleted) overall += 20;
-
-    // Use Math.max for counts, scores, and cumulative time fields to protect against stale client data
-    if (existing) {
-      normalizeMonotonicTimeFields(existing, updates);
-      if (updates.controlBestScore !== undefined)
-        updates.controlBestScore = Math.max(
-          existing.controlBestScore || 0,
-          updates.controlBestScore,
-        );
-      if (updates.controlAttempts !== undefined)
-        updates.controlAttempts = Math.max(existing.controlAttempts || 0, updates.controlAttempts);
-      if (updates.createAttempts !== undefined)
-        updates.createAttempts = Math.max(existing.createAttempts || 0, updates.createAttempts);
-      if (updates.createBlanksCorrectFirst !== undefined)
-        updates.createBlanksCorrectFirst = Math.max(
-          existing.createBlanksCorrectFirst || 0,
-          updates.createBlanksCorrectFirst,
-        );
-      if (updates.aliveBestScore !== undefined)
-        updates.aliveBestScore = Math.max(existing.aliveBestScore || 0, updates.aliveBestScore);
-      if (updates.aliveCodeSubmissions !== undefined)
-        updates.aliveCodeSubmissions = Math.max(
-          existing.aliveCodeSubmissions || 0,
-          updates.aliveCodeSubmissions,
-        );
-      // Best time should be MINIMUM (faster = better), not maximum
-      if (updates.controlBestTimeMs !== undefined && existing.controlBestTimeMs) {
-        updates.controlBestTimeMs = Math.min(existing.controlBestTimeMs, updates.controlBestTimeMs);
-      }
-    }
-
-    updates.totalTimeSpentMs = computeTotalTimeSpentMs(existing, updates);
-    updates.overallProgress = overall;
+    const { totalTimeSpentMs, overallProgress } = computeAlgorithmAggregates(
+      algorithmId,
+      existing,
+      updates,
+    );
+    updates.totalTimeSpentMs = totalTimeSpentMs;
+    updates.overallProgress = overallProgress;
 
     if (existing) {
-      // Update existing
       await payload.update({
         collection: 'algorithm-progress',
         id: existing.id,
@@ -192,7 +123,6 @@ export async function POST(req: Request) {
         },
       });
     } else {
-      // Create new
       await payload.create({
         collection: 'algorithm-progress',
         data: {

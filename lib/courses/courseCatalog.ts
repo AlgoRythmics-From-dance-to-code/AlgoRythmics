@@ -143,14 +143,20 @@ function toPhases(value: unknown): CoursePhase[] {
       const current = phase as Record<string, unknown>;
       const phaseId = (current.phaseId as string) || `phase-${index + 1}`;
 
+      const normalizeCodeBlock = (val: unknown): string | undefined => {
+        if (!val) return undefined;
+        const str = String(val);
+        return str.includes('\n') ? str : str.replace(/\\n/g, '\n');
+      };
+
       const quiz: CourseQuizQuestion[] | undefined = Array.isArray(current.quiz)
         ? current.quiz.map((q: unknown) => {
             const quizItem = q as Record<string, unknown>;
             return {
-              question: (quizItem.question as string) || '',
+              question: extractString(quizItem.question, ''),
               options: toStringArray(quizItem.options, 'option'),
               correctIndex: typeof quizItem.correctIndex === 'number' ? quizItem.correctIndex : 0,
-              explanation: (quizItem.explanation as string) || '',
+              explanation: extractString(quizItem.explanation, ''),
             };
           })
         : undefined;
@@ -172,19 +178,17 @@ function toPhases(value: unknown): CoursePhase[] {
         customVideoId: current.customVideoId as string,
         matching: Array.isArray(current.matching)
           ? current.matching.map((m: Record<string, unknown>) => ({
-              left: (m.left as string) || '',
-              right: (m.right as string) || '',
+              left: extractString(m.left, ''),
+              right: extractString(m.right, ''),
             }))
           : undefined,
         ordering: Array.isArray(current.ordering)
           ? current.ordering.map((o: Record<string, unknown>) => ({
-              text: (o.text as string) || '',
+              text: extractString(o.text, ''),
             }))
           : undefined,
-        debugCode: current.debugCode ? String(current.debugCode).replace(/\\n/g, '\n') : undefined,
-        expectedCode: current.expectedCode
-          ? String(current.expectedCode).replace(/\\n/g, '\n')
-          : undefined,
+        debugCode: normalizeCodeBlock(current.debugCode),
+        expectedCode: normalizeCodeBlock(current.expectedCode),
         gapFillContent: extractString(current.gapFillContent),
         gapFillOptions: toStringArray(current.gapFillOptions, 'option'),
         gapFillSolutions: toStringArray(current.gapFillSolutions, 'solution'),

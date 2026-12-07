@@ -3,13 +3,16 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Crown, Lightbulb, RotateCcw, XCircle } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { useAnalytics } from '../../hooks/useAnalytics';
 import { useAlgorithmStore } from '../../store/useAlgorithmStore';
+import { useReportMascotScreen } from '../Course/MascotScreenContext';
 
 interface QueensControlProps {
   n: number;
   algorithmId: string;
+  onMistake?: () => void;
 }
 
 function isSafe(board: number[], row: number, col: number): boolean {
@@ -24,8 +27,9 @@ function safeCols(board: number[], row: number, n: number): number[] {
   return Array.from({ length: n }, (_, c) => c).filter((c) => isSafe(board, row, c));
 }
 
-export default function QueensControl({ n, algorithmId }: QueensControlProps) {
+export default function QueensControl({ n, algorithmId, onMistake }: QueensControlProps) {
   const { t } = useLocale();
+  const { status: sessionStatus } = useSession();
   const { trackEvent, updateProgress } = useAnalytics(algorithmId, 'control');
   const { resetAlgorithmProgressTab } = useAlgorithmStore();
 
@@ -36,6 +40,7 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
   const [flashCell, setFlashCell] = useState<{ row: number; col: number; ok: boolean } | null>(
     null,
   );
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hintMode, setHintMode] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [gameWon, setGameWon] = useState(false);
@@ -51,42 +56,73 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
   const safe = useMemo(() => safeCols(board, currentRow, n), [board, currentRow, n]);
   const noMoveLeft = !gameWon && !gameOver && currentRow < n && safe.length === 0;
 
+  useReportMascotScreen(
+    'control',
+    useMemo(
+      () => ({
+        algorithmId,
+        isBacktracking: true,
+        boardSize: n,
+        queensPlaced,
+        currentRow,
+        mistakes,
+        gameOver,
+        gameWon,
+      }),
+      [algorithmId, n, queensPlaced, currentRow, mistakes, gameOver, gameWon],
+    ),
+    gameWon,
+  );
+
   // Auto end when stuck
   useEffect(() => {
     if (noMoveLeft) {
       setGameOver(true);
       trackEvent('control_stuck', { queensPlaced });
 
-      const partialScore = Math.round((queensPlaced / (n + mistakes)) * 100);
+      const denom = n + mistakes;
+      const partialScore = denom > 0 ? Math.round((queensPlaced / denom) * 100) : 0;
+      const bestScore = Math.max(progressRef.current?.controlBestScore || 0, partialScore);
       updateProgress(
         {
           controlMistakes: mistakes,
-          controlBestScore: partialScore,
-          controlCompleted: true, // we reached an end-state
-          controlCompletedAt: new Date().toISOString(),
+          controlBestScore: bestScore,
+          controlCompleted: progressRef.current?.controlCompleted ?? false,
         },
-        true,
+        false,
       );
 
-      // Force immediate sync on stuck
-      const store = useAlgorithmStore.getState();
-      fetch('/api/account/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          completedIds: store.completedIds,
-          visualizerProgress: store.visualizerProgress,
-          algorithmProgress: {
-            [algorithmId]: store.algorithmProgress[algorithmId],
-          },
-        }),
-      }).catch((err) => console.error('[QueensControl] Failed to sync stuck:', err));
+      // Force immediate sync on stuck when authenticated
+      if (sessionStatus === 'authenticated') {
+        const store = useAlgorithmStore.getState();
+        fetch('/api/account/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            completedIds: store.completedIds,
+            visualizerProgress: store.visualizerProgress,
+            algorithmProgress: {
+              [algorithmId]: store.algorithmProgress[algorithmId],
+            },
+          }),
+        }).catch((err) => console.error('[QueensControl] Failed to sync stuck:', err));
+      }
     }
-  }, [noMoveLeft, n, queensPlaced, mistakes, trackEvent, updateProgress, algorithmId]);
+  }, [
+    noMoveLeft,
+    n,
+    queensPlaced,
+    mistakes,
+    trackEvent,
+    updateProgress,
+    algorithmId,
+    sessionStatus,
+  ]);
 
-  // Track time on unmount
+  // Track time and clean up pending flash timer on unmount
   useEffect(() => {
     return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       const spentMs = Date.now() - startTime.current;
       const currentTotal = progressRef.current?.controlTotalTimeMs || 0;
       updateProgress({
@@ -98,11 +134,24 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
   const handleCellClick = useCallback(
     (row: number, col: number) => {
       if (gameOver || gameWon) return;
-      if (row !== currentRow) return; // only allow clicking current row
+
+      // Allow backtracking by clicking the last placed queen in row (currentRow - 1)
+      if (row === currentRow - 1 && board[row] === col) {
+        const newBoard = [...board];
+        newBoard[row] = -1;
+        setBoard(newBoard);
+        setCurrentRow(row);
+        setHintMode(false);
+        trackEvent('control_backtrack_queen', { row, col });
+        return;
+      }
+
+      if (row !== currentRow) return; // only allow clicking current row or undoing previous row
 
       const ok = isSafe(board, row, col);
       setFlashCell({ row, col, ok });
-      setTimeout(() => setFlashCell(null), ok ? 300 : 700);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => setFlashCell(null), ok ? 300 : 700);
 
       if (ok) {
         const newBoard = [...board];
@@ -117,32 +166,46 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
           setCurrentRow(n);
           // Score formula: (n placed queens / (n + mistakes)) * 100
           // If perfect, Score = (8/8)*100 = 100. If 1 mistake, (8/9)*100 = 89.
+          const elapsed = Date.now() - startTime.current;
           const finalScore = Math.round((n / (n + mistakes)) * 100);
+          const bestScore = Math.max(progressRef.current?.controlBestScore || 0, finalScore);
+          const existingBestTime = progressRef.current?.controlBestTimeMs || 0;
+          const isNewBestTime =
+            elapsed > 0 && (existingBestTime === 0 || elapsed < existingBestTime);
 
-          trackEvent('control_complete', { mistakes, queensPlaced: n, score: finalScore });
+          trackEvent('control_complete', {
+            mistakes,
+            queensPlaced: n,
+            score: finalScore,
+            timeMs: elapsed,
+          });
           updateProgress(
             {
               controlCompleted: true,
-              controlBestScore: finalScore,
+              controlBestScore: bestScore,
               controlMistakes: mistakes,
+              controlAttempts: (progressRef.current?.controlAttempts || 0) + 1,
+              controlBestTimeMs: isNewBestTime ? elapsed : existingBestTime,
               controlCompletedAt: new Date().toISOString(),
             },
             true,
           );
 
-          // Force immediate sync on finish
-          const store = useAlgorithmStore.getState();
-          fetch('/api/account/progress', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              completedIds: store.completedIds,
-              visualizerProgress: store.visualizerProgress,
-              algorithmProgress: {
-                [algorithmId]: store.algorithmProgress[algorithmId],
-              },
-            }),
-          }).catch((err) => console.error('[QueensControl] Failed to sync win:', err));
+          // Force immediate sync on finish when authenticated
+          if (sessionStatus === 'authenticated') {
+            const store = useAlgorithmStore.getState();
+            fetch('/api/account/progress', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                completedIds: store.completedIds,
+                visualizerProgress: store.visualizerProgress,
+                algorithmProgress: {
+                  [algorithmId]: store.algorithmProgress[algorithmId],
+                },
+              }),
+            }).catch((err) => console.error('[QueensControl] Failed to sync win:', err));
+          }
 
           setHintMode(false);
         } else {
@@ -151,10 +214,23 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
         }
       } else {
         setMistakes((m) => m + 1);
+        onMistake?.();
         trackEvent('control_wrong_cell', { row, col });
       }
     },
-    [board, currentRow, gameOver, gameWon, n, mistakes, trackEvent, updateProgress, algorithmId],
+    [
+      board,
+      currentRow,
+      gameOver,
+      gameWon,
+      n,
+      mistakes,
+      onMistake,
+      trackEvent,
+      updateProgress,
+      algorithmId,
+      sessionStatus,
+    ],
   );
 
   const handleReset = useCallback(() => {
@@ -184,24 +260,27 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
       true,
     );
 
-    // 3. Force manual sync if possible (standard pattern for resets)
-    const store = useAlgorithmStore.getState();
-    fetch('/api/account/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        completedIds: store.completedIds,
-        visualizerProgress: store.visualizerProgress,
-        algorithmProgress: {
-          [algorithmId]: store.algorithmProgress[algorithmId],
-        },
-      }),
-    }).catch((err) => console.error('[QueensControl] Failed to sync reset:', err));
+    // 3. Force manual sync if authenticated (standard pattern for resets)
+    if (sessionStatus === 'authenticated') {
+      const store = useAlgorithmStore.getState();
+      fetch('/api/account/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          completedIds: store.completedIds,
+          visualizerProgress: store.visualizerProgress,
+          algorithmProgress: {
+            [algorithmId]: store.algorithmProgress[algorithmId],
+          },
+        }),
+      }).catch((err) => console.error('[QueensControl] Failed to sync reset:', err));
+    }
 
     startTime.current = Date.now();
   }, [
     n,
     algorithmId,
+    sessionStatus,
     trackEvent,
     resetAlgorithmProgressTab,
     updateProgress,
@@ -232,7 +311,8 @@ export default function QueensControl({ n, algorithmId }: QueensControlProps) {
             : 'bg-red-400 dark:bg-red-700';
         }
 
-        const isClickable = isCurrentRow && !gameOver && !gameWon;
+        const isUndoableQueen = r === currentRow - 1 && hasQueen && !gameOver && !gameWon;
+        const isClickable = (isCurrentRow || isUndoableQueen) && !gameOver && !gameWon;
         const queenColor =
           board.filter((v) => v !== -1).indexOf(board[r]) !== -1 && board[r] === c && r < currentRow
             ? gameWon

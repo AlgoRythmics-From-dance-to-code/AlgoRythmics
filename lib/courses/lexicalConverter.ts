@@ -16,9 +16,33 @@ export function markdownToLexical(markdown: string) {
     };
   }
 
-  // Normalize escaped newlines and pipe delimiters emitted by LLMs
-  let normalized = markdown.replace(/\\n/g, '\n');
-  normalized = normalized.replace(/\s*\|\s*(?=[-#*`A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű0-9])/g, '\n\n');
+  // Split fenced code blocks first so escape sequences inside code blocks are preserved.
+  // Outside fenced code blocks, only expand escaped \n if there are no real newlines,
+  // and avoid replacing pipes inside Markdown table lines or inline backtick code spans.
+  const normalized = markdown
+    .split(/(```[\s\S]*?```)/g)
+    .map((segment) => {
+      if (segment.startsWith('```')) return segment;
+      const expanded = segment.includes('\n') ? segment : segment.replace(/\\n/g, '\n');
+      return expanded
+        .split(/\r?\n/)
+        .map((rawLine) => {
+          if (rawLine.trimStart().startsWith('|')) return rawLine;
+          return rawLine
+            .split(/(`[^`\n]+`)/g)
+            .map((inlinePart) =>
+              inlinePart.startsWith('`')
+                ? inlinePart
+                : inlinePart.replace(
+                    /\s*(?<!\|)\|(?!\|)\s*(?=[-#*`A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű0-9])/g,
+                    '\n\n',
+                  ),
+            )
+            .join('');
+        })
+        .join('\n');
+    })
+    .join('');
   const lines = normalized.split(/\r?\n/);
   const children: any[] = [];
 
@@ -213,21 +237,21 @@ function parseTextNode(text: string): any[] {
     ];
   }
 
-  // Tokenize by **, *, `
-  const regex = /(\*\*.*?\*\*|\*.*\*|`.*?`|[^\*`]+)/g;
+  // Tokenize by **, *, ` lazily while preserving unmatched * or ` characters (e.g. multiplication "a * b")
+  const regex = /(\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|`[^`\n]+?`|[^*`]+|[*`])/g;
   const matches = text.match(regex) || [text];
 
   return matches.map((token) => {
     let cleanText = token;
     let format = 0;
 
-    if (token.startsWith('**') && token.endsWith('**')) {
+    if (token.length > 4 && token.startsWith('**') && token.endsWith('**')) {
       cleanText = token.slice(2, -2);
       format = 1; // Bold
-    } else if (token.startsWith('*') && token.endsWith('*')) {
+    } else if (token.length > 2 && token.startsWith('*') && token.endsWith('*')) {
       cleanText = token.slice(1, -1);
       format = 2; // Italic
-    } else if (token.startsWith('`') && token.endsWith('`')) {
+    } else if (token.length > 2 && token.startsWith('`') && token.endsWith('`')) {
       cleanText = token.slice(1, -1);
       format = 16; // Code
     }
@@ -264,6 +288,15 @@ export function lexicalToMarkdown(node: any): string {
       .map((child) => {
         if (!child) return '';
         if (typeof child === 'string') return child;
+        if (child.type === 'linebreak') return '\n';
+        if (child.type === 'link' || child.type === 'autolink') {
+          const inner = parseInlineChildren(child.children || []);
+          const url = child.fields?.url || child.url || '';
+          return url ? `[${inner || url}](${url})` : inner;
+        }
+        if (Array.isArray(child.children) && !child.text) {
+          return parseInlineChildren(child.children);
+        }
         let text = child.text || '';
         const format = child.format || 0;
         // Lexical formats: 1 = bold, 2 = italic, 16 = code
@@ -313,7 +346,16 @@ export function lexicalToMarkdown(node: any): string {
       const lang = node.language || '';
       let code = '';
       if (Array.isArray(node.children)) {
-        code = node.children.map((c: any) => c.text || '').join('\n');
+        const hasLinebreaksOrTokens = node.children.some(
+          (c: any) => c?.type === 'linebreak' || c?.highlightType !== undefined,
+        );
+        if (hasLinebreaksOrTokens) {
+          code = node.children
+            .map((c: any) => (c?.type === 'linebreak' ? '\n' : c?.text || ''))
+            .join('');
+        } else {
+          code = node.children.map((c: any) => c?.text || '').join('\n');
+        }
       }
       return `\`\`\`${lang}\n${code}\n\`\`\``;
     }

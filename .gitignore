@@ -43,7 +43,6 @@ yarn-error.log*
 next-env.d.ts
 
 # PWA
-public/sw.js
 public/sw.js.map
 public/workbox-*.js
 public/worker-*.js
@@ -52,3 +51,4 @@ public/fallback-*.js
 # uploads
 public/uploads/*
 !public/uploads/.gitkeep
+uploads/

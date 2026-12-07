@@ -74,10 +74,12 @@ export default function PWAInstallPrompt() {
                       {t('pwa.install_title')}
                     </h3>
                     <p className="font-montserrat font-medium text-slate-600 dark:text-slate-400 text-sm mt-1.5 leading-relaxed opacity-100">
-                      {isIOS ? t('pwa.ios_instructions') : t('pwa.install_desc')}
+                      {t('pwa.install_desc')}
                     </p>
                   </div>
                   <button
+                    type="button"
+                    aria-label={t('pwa.dismiss_btn')}
                     onClick={() => setIsConfirming(true)}
                     className="p-1 -mt-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors group"
                   >
@@ -87,8 +89,9 @@ export default function PWAInstallPrompt() {
 
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => setIsConfirming(true)}
-                    className="flex-1 px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-black text-xs hover:bg-slate-50 transition-all uppercase tracking-wider"
+                    className="flex-1 px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-black text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-all uppercase tracking-wider"
                   >
                     {t('pwa.dismiss_btn')}
                   </button>
@@ -131,8 +134,9 @@ export default function PWAInstallPrompt() {
 
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => setIsConfirming(false)}
-                    className="flex-1 px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-black text-xs hover:bg-slate-50 transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+                    className="flex-1 px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-black text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     {t('pwa.cancel_btn')}

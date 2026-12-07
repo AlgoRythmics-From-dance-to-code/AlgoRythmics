@@ -6,9 +6,18 @@ export const maxDuration = 60;
 
 interface TranslationItem {
   key: string;
-  hu: string;
+  text?: string;
+  hu?: string;
   context?: string;
 }
+
+type SupportedLang = 'hu' | 'en' | 'ro';
+
+const LANG_LABELS: Record<SupportedLang, string> = {
+  hu: 'Hungarian',
+  en: 'English',
+  ro: 'Romanian',
+};
 
 export async function POST(req: NextRequest) {
   try {
@@ -141,12 +150,33 @@ Generate 2-3 welcome messages, 2-3 overconfident mistake messages (kind but guid
     }
 
     // Default: Translation mode
-    const itemsList = (Array.isArray(items) ? items : []).filter(
-      (it: TranslationItem) => it && typeof it.hu === 'string' && it.hu.trim().length > 0,
+    const rawSourceLang = body.sourceLang;
+    const sourceLang: SupportedLang =
+      rawSourceLang === 'en' || rawSourceLang === 'ro' ? rawSourceLang : 'hu';
+    const targetLangs = (['hu', 'en', 'ro'] as const).filter(
+      (l): l is SupportedLang => l !== sourceLang,
     );
+
+    const itemsList = (Array.isArray(items) ? items : [])
+      .map((it: TranslationItem) => ({
+        key: it?.key,
+        text: typeof it?.text === 'string' ? it.text : typeof it?.hu === 'string' ? it.hu : '',
+        context: it?.context,
+      }))
+      .filter((it) => it.key && it.text.trim().length > 0);
 
     if (itemsList.length === 0) {
       return NextResponse.json({ success: true, translations: [] });
+    }
+
+    const itemProperties: Record<string, { type: string; description?: string }> = {
+      key: { type: 'string' },
+    };
+    for (const lang of targetLangs) {
+      itemProperties[lang] = {
+        type: 'string',
+        description: `Accurate ${LANG_LABELS[lang]} translation`,
+      };
     }
 
     const translationSchema = {
@@ -156,32 +186,31 @@ Generate 2-3 welcome messages, 2-3 overconfident mistake messages (kind but guid
           type: 'array',
           items: {
             type: 'object',
-            properties: {
-              key: { type: 'string' },
-              en: { type: 'string', description: 'Accurate English translation' },
-              ro: { type: 'string', description: 'Accurate Romanian translation' },
-            },
-            required: ['key', 'en', 'ro'],
+            properties: itemProperties,
+            required: ['key', ...targetLangs],
           },
         },
       },
       required: ['translations'],
     };
 
+    const sourceLabel = LANG_LABELS[sourceLang];
+    const targetLabels = targetLangs.map((l) => `${LANG_LABELS[l]} ('${l}')`).join(' and ');
+
     const systemPrompt = `You are a professional educational translator.
-Translate each educational text item from Hungarian to natural, accurate English ('en') and Romanian ('ro').
+Translate each educational text item from ${sourceLabel} to natural, accurate ${targetLabels}.
 CRITICAL RULES:
-1. Preserve markdown syntax (e.g. ## headings, **bold**, *italic*, \`code\`, \`\`\`code blocks\`\`\`, bullet points, numbering) exactly as in the Hungarian source.
+1. Preserve markdown syntax (e.g. ## headings, **bold**, *italic*, \`code\`, \`\`\`code blocks\`\`\`, bullet points, numbering) exactly as in the ${sourceLabel} source.
 2. If text contains placeholder tokens like {{gap}} or special variables, PRESERVE them unchanged.
 3. Use natural terminology appropriate for computer science and interactive education.
 4. Each item in 'translations' must correspond to the requested 'key'.`;
 
     const userPrompt =
-      `Translate the following ${itemsList.length} items from Hungarian to English and Romanian:\n` +
+      `Translate the following ${itemsList.length} items from ${sourceLabel} to ${targetLabels}:\n` +
       JSON.stringify(itemsList, null, 2);
 
     const { data } = await callOpenRouterStructured<{
-      translations: Array<{ key: string; en: string; ro: string }>;
+      translations: Array<{ key: string; hu?: string; en?: string; ro?: string }>;
     }>({
       systemPrompt,
       userPrompt,
@@ -190,7 +219,7 @@ CRITICAL RULES:
       timeoutMs: 60_000,
     });
 
-    return NextResponse.json({ success: true, translations: data.translations || [] });
+    return NextResponse.json({ success: true, sourceLang, translations: data.translations || [] });
   } catch (error) {
     console.error('[AI Translation Route Error]:', error);
     const message = error instanceof Error ? error.message : String(error);
