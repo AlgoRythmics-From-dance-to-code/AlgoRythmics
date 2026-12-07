@@ -28,7 +28,7 @@ export default function LeaderboardPage() {
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/login?reason=login_required');
+      router.push('/login?reason=login_required&callbackUrl=%2Fleaderboard');
     }
   }, [status, router]);
 

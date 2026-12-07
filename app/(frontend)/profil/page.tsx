@@ -2,7 +2,7 @@
 
 import { BaseUser } from '../../../lib/types/auth';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -120,6 +120,22 @@ export default function ProfilePage() {
   const [lastName, setLastName] = useState('');
   const [bio, setBio] = useState('');
   const [mascotEnabled, setMascotEnabled] = useState(true);
+  const [globalMascotEnabled, setGlobalMascotEnabled] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/ai-settings')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { mascotEnabled?: boolean } | null) => {
+        if (active && data && typeof data.mascotEnabled === 'boolean') {
+          setGlobalMascotEnabled(data.mascotEnabled);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -136,6 +152,37 @@ export default function ProfilePage() {
   const [bugScreenshot, setBugScreenshot] = useState<File | null>(null);
   const [bugScreenshotPreview, setBugScreenshotPreview] = useState<string | null>(null);
   const [isSubmittingBug, setIsSubmittingBug] = useState(false);
+  const [certTokens, setCertTokens] = useState<Record<string, string>>({});
+  const fetchedCertSlugsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const uid = (session?.user as BaseUser | undefined)?.id;
+    if (!uid) return;
+    const missingSlugs = Object.entries(courseProgress)
+      .filter(
+        ([slug, p]) => p.isCompleted && !p.shareToken && !fetchedCertSlugsRef.current.has(slug),
+      )
+      .map(([slug]) => slug);
+    if (missingSlugs.length === 0) return;
+
+    missingSlugs.forEach((slug) => {
+      fetchedCertSlugsRef.current.add(slug);
+      fetch(`/api/certificates/${encodeURIComponent(String(uid))}/${encodeURIComponent(slug)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { shareToken?: string } | null) => {
+          if (data?.shareToken) {
+            setCertTokens((prev) =>
+              prev[slug] === data.shareToken ? prev : { ...prev, [slug]: data.shareToken! },
+            );
+          } else {
+            fetchedCertSlugsRef.current.delete(slug);
+          }
+        })
+        .catch(() => {
+          fetchedCertSlugsRef.current.delete(slug);
+        });
+    });
+  }, [session?.user, courseProgress]);
 
   const handleScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -146,10 +193,21 @@ export default function ProfilePage() {
       return;
     }
 
+    if (bugScreenshotPreview) {
+      URL.revokeObjectURL(bugScreenshotPreview);
+    }
     setBugScreenshot(file);
     const objectUrl = URL.createObjectURL(file);
     setBugScreenshotPreview(objectUrl);
   };
+
+  useEffect(() => {
+    return () => {
+      if (bugScreenshotPreview) {
+        URL.revokeObjectURL(bugScreenshotPreview);
+      }
+    };
+  }, [bugScreenshotPreview]);
 
   const handleRemoveScreenshot = () => {
     if (bugScreenshotPreview) {
@@ -177,7 +235,7 @@ export default function ProfilePage() {
         formData.append('screenshot', bugScreenshot);
       }
 
-      await axios.post('/api/bug-reports', formData, {
+      await axios.post('/api/support/bug-reports', formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
@@ -197,7 +255,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/login?reason=login_required');
+      router.push('/login?reason=login_required&callbackUrl=%2Fprofil');
     }
   }, [status, router]);
 
@@ -219,24 +277,32 @@ export default function ProfilePage() {
   }, [session, lastSyncedEmail]);
 
   const handleUpdateProfile = useCallback(
-    async (showToast = true) => {
+    async (showToast = true, overrides?: { mascotEnabled?: boolean }): Promise<boolean> => {
+      const nextMascotEnabled = overrides?.mascotEnabled ?? mascotEnabled;
       setIsSaving(true);
 
       try {
-        await axios.post('/api/profile/update', { firstName, lastName, bio, mascotEnabled });
-        await update({ firstName, lastName, bio, mascotEnabled });
+        await axios.post('/api/profile/update', {
+          firstName,
+          lastName,
+          bio,
+          mascotEnabled: nextMascotEnabled,
+        });
+        await update({ firstName, lastName, bio, mascotEnabled: nextMascotEnabled });
         if (showToast) {
           toast.success(t('toasts.profile_updated'), {
             id: 'profile-update',
             duration: 2000,
           });
         }
+        return true;
       } catch {
         if (showToast) {
           toast.error(t('toasts.profile_update_error'), {
             id: 'profile-update-error',
           });
         }
+        return false;
       } finally {
         setIsSaving(false);
       }
@@ -264,16 +330,6 @@ export default function ProfilePage() {
 
     return () => clearTimeout(timer);
   }, [firstName, lastName, bio, status, lastSyncedEmail, session, handleUpdateProfile]);
-
-  // Mascot toggle is immediate
-  useEffect(() => {
-    if (status !== 'authenticated' || !lastSyncedEmail) return;
-
-    const u = session?.user as BaseUser;
-    if (mascotEnabled === (u.mascotEnabled !== false)) return;
-
-    handleUpdateProfile(true); // Keep toast for toggle
-  }, [mascotEnabled, status, lastSyncedEmail, session, handleUpdateProfile]);
 
   if (status === 'loading' && !lastSyncedEmail) {
     return <LoadingOverlay isVisible={true} message={t('common.loading')} />;
@@ -338,7 +394,7 @@ export default function ProfilePage() {
   };
 
   const handleDeleteAccount = async () => {
-    if (deleteConfirmation !== 'DELETE') return;
+    if (deleteConfirmation.trim().toUpperCase() !== 'DELETE') return;
     setIsSaving(true);
     const { clearStore } = useAlgorithmStore.getState();
 
@@ -457,7 +513,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="mb-6 sm:mb-16 text-center sm:text-left min-w-0 max-w-full">
-                  <h2 className="font-montserrat font-black text-2xl sm:text-3xl text-white drop-shadow-md">
+                  <h2 className="font-montserrat font-black text-2xl sm:text-3xl text-slate-900 sm:text-white dark:text-white sm:drop-shadow-md truncate">
                     {fullName}
                   </h2>
                 </div>
@@ -576,6 +632,8 @@ export default function ProfilePage() {
                                 <div className="flex items-center justify-between mb-4">
                                   <Trophy size={20} className="text-[#269984]" />
                                   <button
+                                    type="button"
+                                    aria-label={t('profile.public.progress_title')}
                                     onClick={() => router.push('/courses')}
                                     className="p-2 bg-white/10 hover:bg-[#269984] transition-all rounded-xl shadow-lg hover:scale-105 active:scale-95"
                                   >
@@ -672,7 +730,7 @@ export default function ProfilePage() {
                                 {t('pwa.install_title')}
                               </h3>
                               <p className="font-montserrat font-medium text-slate-600 dark:text-slate-400 text-sm max-w-sm mt-1">
-                                {isIOS ? t('pwa.ios_instructions') : t('pwa.install_desc')}
+                                {t('pwa.install_desc')}
                               </p>
                             </div>
                           </div>
@@ -721,7 +779,9 @@ export default function ProfilePage() {
                         {Object.entries(courseProgress)
                           .filter(([, p]) => p.isCompleted)
                           .map(([courseSlug, p]) => {
-                            const certUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/certificate/${(user as BaseUser).id}/${courseSlug}`;
+                            const shareToken = p.shareToken || certTokens[courseSlug];
+                            const certPath = `/certificate/${(user as BaseUser).id}/${courseSlug}${shareToken ? `?token=${encodeURIComponent(shareToken)}` : ''}`;
+                            const certUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${certPath}`;
                             const courseTitle = courseSlug
                               .replace(/[-_]+/g, ' ')
                               .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -752,9 +812,34 @@ export default function ProfilePage() {
 
                                 <div className="pt-4 border-t border-gray-100 dark:border-neutral-800 flex items-center justify-between gap-3">
                                   <button
-                                    onClick={() => {
-                                      navigator.clipboard.writeText(certUrl);
-                                      toast.success(t('profile.certificates.copied_toast'));
+                                    onClick={async () => {
+                                      try {
+                                        if (!navigator.clipboard?.writeText) {
+                                          throw new Error('Clipboard API unavailable');
+                                        }
+                                        let resolvedUrl = certUrl;
+                                        if (!shareToken) {
+                                          const tokenRes = await fetch(
+                                            `/api/certificates/${encodeURIComponent(String((user as BaseUser).id))}/${encodeURIComponent(courseSlug)}`,
+                                          );
+                                          if (tokenRes.ok) {
+                                            const tokenData = (await tokenRes.json()) as {
+                                              shareToken?: string;
+                                            };
+                                            if (tokenData.shareToken) {
+                                              setCertTokens((prev) => ({
+                                                ...prev,
+                                                [courseSlug]: tokenData.shareToken!,
+                                              }));
+                                              resolvedUrl = `${window.location.origin}/certificate/${(user as BaseUser).id}/${courseSlug}?token=${encodeURIComponent(tokenData.shareToken)}`;
+                                            }
+                                          }
+                                        }
+                                        await navigator.clipboard.writeText(resolvedUrl);
+                                        toast.success(t('profile.certificates.copied_toast'));
+                                      } catch {
+                                        toast.error(t('toasts.unexpected_error'));
+                                      }
                                     }}
                                     className="flex items-center gap-1.5 text-xs font-bold text-gray-600 dark:text-gray-300 hover:text-[#269984] transition-colors p-2.5 rounded-xl bg-gray-50 dark:bg-neutral-800 hover:bg-[#269984]/10"
                                   >
@@ -763,7 +848,7 @@ export default function ProfilePage() {
                                   </button>
 
                                   <Link
-                                    href={`/certificate/${(user as BaseUser).id}/${courseSlug}`}
+                                    href={certPath}
                                     target="_blank"
                                     className="flex items-center gap-1.5 text-xs font-bold text-white bg-[#269984] hover:bg-[#1f7c6b] transition-all px-4 py-2.5 rounded-xl shadow-md"
                                   >
@@ -788,17 +873,6 @@ export default function ProfilePage() {
                           >
                             {t('nav.courses')}
                           </button>
-
-                          <Link
-                            href={`/certificate/${(user as BaseUser).id || 1}/bubble-sort`}
-                            target="_blank"
-                            className="inline-flex items-center gap-2 bg-neutral-800 text-gray-300 font-bold px-5 py-3 rounded-xl hover:bg-neutral-700 transition-all text-sm border border-neutral-700"
-                          >
-                            <ExternalLink size={16} />
-                            {locale === 'hu'
-                              ? 'Minta Oklevél Megtekintése'
-                              : 'Preview Sample Certificate'}
-                          </Link>
                         </div>
                       </div>
                     )}
@@ -810,35 +884,43 @@ export default function ProfilePage() {
                   <div className="max-w-2xl space-y-8">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
                       <div className="space-y-2">
-                        <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                        <label
+                          htmlFor="profile-first-name"
+                          className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                        >
                           {t('profile.edit.first_name')}
                         </label>
                         <input
+                          id="profile-first-name"
                           type="text"
                           value={firstName}
                           onChange={(e) => setFirstName(e.target.value)}
                           placeholder={t('profile.edit.first_name_placeholder')}
-                          className="w-full font-montserrat h-14 border-2 border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-[#1a1a1a] dark:text-white rounded-2xl px-5 text-base outline-none focus:border-[#269984] focus:bg-white transition-all shadow-sm"
+                          className="w-full font-montserrat h-14 border-2 border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-[#1a1a1a] dark:text-white rounded-2xl px-5 text-base outline-none focus:border-[#269984] focus:bg-white dark:focus:bg-[#1a1a1a] transition-all shadow-sm"
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                        <label
+                          htmlFor="profile-last-name"
+                          className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                        >
                           {t('profile.edit.last_name')}
                         </label>
                         <input
+                          id="profile-last-name"
                           type="text"
                           value={lastName}
                           onChange={(e) => setLastName(e.target.value)}
                           placeholder={t('profile.edit.last_name_placeholder')}
-                          className="w-full font-montserrat h-14 border-2 border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-[#1a1a1a] dark:text-white rounded-2xl px-5 text-base outline-none focus:border-[#269984] focus:bg-white transition-all shadow-sm"
+                          className="w-full font-montserrat h-14 border-2 border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-[#1a1a1a] dark:text-white rounded-2xl px-5 text-base outline-none focus:border-[#269984] focus:bg-white dark:focus:bg-[#1a1a1a] transition-all shadow-sm"
                         />
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                      <span className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1 block">
                         {t('profile.edit.email')}
-                      </label>
+                      </span>
                       <div className="w-full font-montserrat h-14 border-2 border-gray-50 bg-gray-50/30 dark:bg-neutral-900/30 text-gray-400 rounded-2xl px-5 text-base flex items-center gap-3">
                         <Mail size={18} />
                         {user.email}
@@ -846,30 +928,55 @@ export default function ProfilePage() {
                     </div>
 
                     <div className="space-y-2">
-                      <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                      <label
+                        htmlFor="profile-bio"
+                        className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                      >
                         {t('profile.edit.bio')}
                       </label>
                       <textarea
+                        id="profile-bio"
                         value={bio}
                         onChange={(e) => setBio(e.target.value)}
                         rows={4}
                         placeholder={t('profile.edit.bio_placeholder')}
-                        className="w-full font-montserrat py-4 border-2 border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-[#1a1a1a] dark:text-white rounded-2xl px-5 text-base outline-none focus:border-[#269984] focus:bg-white transition-all shadow-sm resize-none"
+                        className="w-full font-montserrat py-4 border-2 border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-[#1a1a1a] dark:text-white rounded-2xl px-5 text-base outline-none focus:border-[#269984] focus:bg-white dark:focus:bg-[#1a1a1a] transition-all shadow-sm resize-none"
                       />
                     </div>
 
                     <div className="p-6 bg-[#f0fbf9] dark:bg-[#269984]/5 rounded-[2rem] border border-[#269984]/20 flex items-center justify-between">
                       <div className="flex-1 pr-4">
-                        <p className="font-montserrat font-black text-[#269984] text-xs uppercase tracking-widest mb-1">
-                          {t('profile.edit.mascot_label')}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <p className="font-montserrat font-black text-[#269984] text-xs uppercase tracking-widest">
+                            {t('profile.edit.mascot_label')}
+                          </p>
+                          {!globalMascotEnabled && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">
+                              {locale === 'en'
+                                ? 'AI Chat disabled (Manual tips only)'
+                                : locale === 'ro'
+                                  ? 'Chat AI dezactivat (Doar indicii manuale)'
+                                  : 'AI Chat kikapcsolva (Csak manuális kabala tippek)'}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-[#269984]/70 leading-relaxed">
                           {t('profile.edit.mascot_description')}
                         </p>
                       </div>
                       <button
-                        onClick={() => {
-                          setMascotEnabled(!mascotEnabled);
+                        type="button"
+                        role="switch"
+                        aria-checked={mascotEnabled}
+                        aria-label={t('profile.edit.mascot_label') || 'Mascot AI Assistant'}
+                        disabled={isSaving}
+                        onClick={async () => {
+                          const next = !mascotEnabled;
+                          setMascotEnabled(next);
+                          const ok = await handleUpdateProfile(true, { mascotEnabled: next });
+                          if (!ok) {
+                            setMascotEnabled(!next);
+                          }
                         }}
                         className={`w-14 h-8 rounded-full transition-all relative p-1 ${mascotEnabled ? 'bg-[#269984]' : 'bg-gray-300 dark:bg-neutral-700'}`}
                       >
@@ -890,6 +997,10 @@ export default function ProfilePage() {
                         </p>
                       </div>
                       <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!isMuted}
+                        aria-label={t('profile.edit.sound_label') || 'Sound Effects'}
                         onClick={toggleMute}
                         className={`w-14 h-8 rounded-full transition-all relative p-1 ${!isMuted ? 'bg-[#269984]' : 'bg-gray-300 dark:bg-neutral-700'}`}
                       >
@@ -928,10 +1039,14 @@ export default function ProfilePage() {
 
                     <div className="space-y-6">
                       <div className="space-y-2">
-                        <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                        <label
+                          htmlFor="profile-current-password"
+                          className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                        >
                           {t('profile.security.current_password')}
                         </label>
                         <input
+                          id="profile-current-password"
                           type="password"
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
@@ -939,10 +1054,14 @@ export default function ProfilePage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                        <label
+                          htmlFor="profile-new-password"
+                          className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                        >
                           {t('profile.security.new_password')}
                         </label>
                         <input
+                          id="profile-new-password"
                           type="password"
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
@@ -950,10 +1069,14 @@ export default function ProfilePage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                        <label
+                          htmlFor="profile-confirm-password"
+                          className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                        >
                           {t('profile.security.confirm_password')}
                         </label>
                         <input
+                          id="profile-confirm-password"
                           type="password"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
@@ -1024,10 +1147,14 @@ export default function ProfilePage() {
                       </div>
 
                       <div className="space-y-2">
-                        <label className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1">
+                        <label
+                          htmlFor="profile-bug-description"
+                          className="font-montserrat font-black text-black dark:text-white text-xs uppercase tracking-widest pl-1"
+                        >
                           {t('profile.bug_report.description_label')} *
                         </label>
                         <textarea
+                          id="profile-bug-description"
                           value={bugDescription}
                           onChange={(e) => setBugDescription(e.target.value)}
                           rows={4}
@@ -1143,7 +1270,7 @@ export default function ProfilePage() {
                           value={deleteConfirmation}
                           onChange={(e) => {
                             setDeleteConfirmation(e.target.value);
-                            setIsDeleteConfirmed(e.target.value === 'DELETE');
+                            setIsDeleteConfirmed(e.target.value.trim().toUpperCase() === 'DELETE');
                           }}
                           className="w-full font-montserrat h-16 border-2 border-gray-100 dark:border-neutral-800 bg-white dark:bg-[#1a1a1a] dark:text-white rounded-3xl px-6 text-xl text-center font-black outline-none focus:border-red-500 transition-all uppercase placeholder:opacity-20 translate-x-0"
                           placeholder={t('profile.delete.placeholder')}

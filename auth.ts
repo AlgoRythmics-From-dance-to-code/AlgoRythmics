@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { cookies } from 'next/headers';
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
 import Discord from 'next-auth/providers/discord';
@@ -37,13 +38,24 @@ declare module 'next-auth/jwt' {
     mascotEnabled?: boolean;
     provider?: string;
     remember?: boolean;
+    loginAt?: number;
     iat?: number;
     updatedAt?: number;
+    roleSyncedAt?: number;
   }
 }
 
 import { Session } from 'next-auth';
 import { JWT } from 'next-auth/jwt';
+
+async function clearStaleAdminCookie() {
+  try {
+    const cookieStore = await cookies();
+    cookieStore.delete(APP_CONFIG.COOKIE_TOKEN_NAME);
+  } catch {
+    // Ignore if cookies() is unavailable in a non-request context
+  }
+}
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -69,7 +81,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           id: profile.id,
           name: profile.global_name || profile.username,
           email: profile.email,
-          image: `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.png`,
+          image: profile.avatar
+            ? `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.png`
+            : undefined,
         };
       },
     }),
@@ -120,8 +134,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               lastName: u.lastName || undefined,
               bio: u.bio || undefined,
               imageUrl: u.imageUrl,
+              authProvider: u.authProvider || 'email',
+              createdAt: u.createdAt,
               completedAlgorithms: u.completedAlgorithms || [],
               mascotEnabled: u.mascotEnabled !== false,
+              learningStats: u.learningStats,
             };
           }
           logger.warn({ result: !!result }, 'Authorize: Failed (credentials or missing ID)');
@@ -144,7 +161,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     signIn: ROUTES.LOGIN,
   },
   callbacks: {
-    async signIn({ user, account }) {
+    async signIn({ user, account, profile }) {
       if (!account || !user.email) {
         logger.error(
           {
@@ -157,7 +174,60 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       }
 
       if (account.provider === 'credentials') {
+        await clearStaleAdminCookie();
         return true;
+      }
+
+      const normalizedEmail = user.email.trim().toLowerCase();
+
+      // Enforce verified email from OAuth provider before trusting identity
+      if (account.provider === 'google') {
+        if ((profile as { email_verified?: boolean } | undefined)?.email_verified !== true) {
+          logger.warn({ provider: 'google' }, 'OAuth signIn blocked: unverified Google email');
+          return false;
+        }
+      } else if (account.provider === 'discord') {
+        if ((profile as { verified?: boolean } | undefined)?.verified !== true) {
+          logger.warn({ provider: 'discord' }, 'OAuth signIn blocked: unverified Discord email');
+          return false;
+        }
+      } else if (account.provider === 'github') {
+        let githubEmailVerified = false;
+        if (account.access_token) {
+          try {
+            const emailsRes = await fetch('https://api.github.com/user/emails', {
+              headers: {
+                Authorization: `Bearer ${account.access_token}`,
+                Accept: 'application/vnd.github+json',
+                'User-Agent': 'AlgoRythmics-Auth',
+              },
+              signal: AbortSignal.timeout(5000),
+            });
+            if (emailsRes.ok) {
+              const emails = (await emailsRes.json()) as Array<{
+                email?: string;
+                verified?: boolean;
+              }>;
+              githubEmailVerified =
+                Array.isArray(emails) &&
+                emails.some(
+                  (e) =>
+                    typeof e.email === 'string' &&
+                    e.email.trim().toLowerCase() === normalizedEmail &&
+                    e.verified === true,
+                );
+            }
+          } catch (err) {
+            logger.warn(
+              { provider: 'github', error: err },
+              'GitHub email verification check failed',
+            );
+          }
+        }
+        if (!githubEmailVerified) {
+          logger.warn({ provider: 'github' }, 'OAuth signIn blocked: unverified GitHub email');
+          return false;
+        }
       }
 
       try {
@@ -170,7 +240,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const existing = await payload.find({
           collection: 'users',
           where: {
-            email: { equals: user.email },
+            email: { equals: normalizedEmail },
           },
           limit: 1,
         });
@@ -185,7 +255,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           await payload.create({
             collection: 'users',
             data: {
-              email: user.email,
+              email: normalizedEmail,
               password: `social_${randomUUID()}`,
               role: ROLES.USER as 'user',
               _verified: true,
@@ -201,10 +271,30 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         } else {
           // Update existing user with latest provider info
           const existingUser = existing.docs[0] as unknown as PayloadUser;
+
+          // Prevent cross-provider account takeover for already verified accounts
+          if (
+            existingUser._verified &&
+            existingUser.authProvider &&
+            existingUser.authProvider !== account.provider
+          ) {
+            logger.warn(
+              {
+                provider: account.provider,
+                existingProvider: existingUser.authProvider,
+                role: existingUser.role,
+              },
+              'OAuth signIn blocked: cross-provider linking denied for verified account',
+            );
+            return false;
+          }
+
           const updateData: Record<string, unknown> = {};
 
-          // Always update provider info to the latest one used
-          updateData.authProvider = account.provider as PayloadUser['authProvider'];
+          // Only link/update provider info without breaking existing verified email accounts
+          if (!existingUser._verified || !existingUser.authProvider) {
+            updateData.authProvider = account.provider as PayloadUser['authProvider'];
+          }
           updateData.authProviderId = account.providerAccountId;
 
           if (user.image && user.image !== existingUser.imageUrl) {
@@ -212,6 +302,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
           if (!existingUser._verified) {
             updateData._verified = true;
+            // Invalidate any pre-registered unverified password to prevent pre-account takeover
+            updateData.password = `social_${randomUUID()}`;
           }
           // Only sync name if current names are empty/null to preserve manual edits
           if (!existingUser.firstName && firstName) {
@@ -232,6 +324,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
         }
 
+        await clearStaleAdminCookie();
         return true;
       } catch (error) {
         logger.error({ error }, 'NextAuth signIn callback: CRITICAL ERROR');
@@ -242,15 +335,27 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, account, user, trigger, session }) {
       if (user) {
         token.provider = account?.provider;
-        token.email = user.email;
-        token.remember = (user as BaseUser).remember;
-        token.iat = Math.floor(Date.now() / 1000);
+        token.email = user.email ? user.email.trim().toLowerCase() : user.email;
+        let remember = (user as BaseUser).remember;
+        if (remember === undefined && account && account.type !== 'credentials') {
+          try {
+            const cookieStore = await cookies();
+            remember = cookieStore.get('auth_remember_me')?.value === 'true';
+          } catch {
+            remember = false;
+          }
+        }
+        token.remember = Boolean(remember);
+        const nowSec = Math.floor(Date.now() / 1000);
+        token.loginAt = nowSec;
+        token.iat = nowSec;
 
         // Optimization: If we already have the full user (from Credentials), store it now
         if (typeof user === 'object' && user && 'role' in user) {
           const u = user as BaseUser;
           token.id = u.id?.toString();
           token.role = u.role as string;
+          token.roleSyncedAt = Date.now();
           token.firstName = u.firstName || undefined;
           token.lastName = u.lastName || undefined;
           token.imageUrl = u.imageUrl;
@@ -263,21 +368,29 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
       }
 
-      // 1. Dynamic expiry enforcement
-      if (token.iat && !token.remember) {
+      // 1. Dynamic expiry enforcement (use immutable loginAt because Auth.js refreshes iat on session reads)
+      const sessionStart =
+        (token.loginAt as number | undefined) ?? (token.iat as number | undefined);
+      if (sessionStart && !token.remember) {
         const now = Math.floor(Date.now() / 1000);
-        if (now - (token.iat as number) > APP_CONFIG.TOKEN_EXPIRATION_DEFAULT) {
+        if (now - sessionStart > APP_CONFIG.TOKEN_EXPIRATION_DEFAULT) {
           return null;
         }
       }
 
-      // 2. Sync from DB on session update OR social sign-in (where token.role is missing)
-      if (token.email && (trigger === 'update' || (account && !token.role))) {
+      // 2. Sync from DB on session update, social sign-in, or periodic role refresh (every 5 min)
+      const needsPeriodicRoleSync = Date.now() - (token.roleSyncedAt || 0) > 5 * 60 * 1000;
+      const normalizedTokenEmail =
+        typeof token.email === 'string' ? token.email.trim().toLowerCase() : '';
+      if (
+        normalizedTokenEmail &&
+        (trigger === 'update' || (account && !token.role) || needsPeriodicRoleSync)
+      ) {
         try {
           const payload = await getPayloadInstance();
           const result = await payload.find({
             collection: 'users',
-            where: { email: { equals: token.email } },
+            where: { email: { equals: normalizedTokenEmail } },
             limit: 1,
             depth: 0,
             overrideAccess: true,
@@ -286,7 +399,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           if (result.docs.length > 0) {
             const dbUser = result.docs[0] as unknown as PayloadUser;
             token.id = dbUser.id?.toString();
+            token.email = normalizedTokenEmail;
             token.role = dbUser.role as string;
+            token.roleSyncedAt = Date.now();
             token.firstName = dbUser.firstName || undefined;
             token.lastName = dbUser.lastName || undefined;
             token.imageUrl = dbUser.imageUrl;
@@ -296,6 +411,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             token.completedAlgorithms = dbUser.completedAlgorithms || [];
             token.mascotEnabled = dbUser.mascotEnabled !== false;
             token.learningStats = dbUser.learningStats;
+          } else {
+            // User was deleted from DB -> invalidate session
+            return null;
           }
         } catch (error) {
           logger.error({ error }, 'JWT callback profile sync error');
@@ -335,17 +453,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async redirect({ url, baseUrl }) {
       // After social login, redirect to our custom callback ONLY if we're completing sign-in
       // This prevents sign-out or other redirects from being trapped in a loop
-      if (url.includes('/api/auth/callback') || url.includes('callback')) {
-        return `${baseUrl}${API_ROUTES.AUTH.SOCIAL_CALLBACK}`;
+      try {
+        const parsed = new URL(url, baseUrl);
+        if (parsed.origin !== baseUrl) {
+          return baseUrl;
+        }
+        if (parsed.pathname.startsWith('/api/auth/callback')) {
+          return `${baseUrl}${API_ROUTES.AUTH.SOCIAL_CALLBACK}`;
+        }
+        if (url.startsWith('/') && !url.startsWith('//') && !url.includes('\\')) {
+          return `${baseUrl}${url}`;
+        }
+        return url;
+      } catch {
+        return baseUrl;
       }
-
-      // If it's a relative URL, resolve it to our domain
-      if (url.startsWith('/')) return `${baseUrl}${url}`;
-
-      // Allow only same-origin redirects
-      if (new URL(url).origin === baseUrl) return url;
-
-      return baseUrl;
     },
   },
 });

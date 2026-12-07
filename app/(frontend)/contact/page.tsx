@@ -2,7 +2,9 @@
 'use client';
 
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { useLocale } from '../../i18n/LocaleProvider';
+import { API_ROUTES } from '../../../lib/constants';
 
 export default function ContactPage() {
   const { t } = useLocale();
@@ -12,6 +14,7 @@ export default function ContactPage() {
   const [message, setMessage] = useState('');
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -29,19 +32,43 @@ export default function ContactPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!validate()) return;
 
     setIsSubmitting(true);
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      const res = await fetch(API_ROUTES.CONTACT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          subject: subject.trim(),
+          message: message.trim(),
+        }),
+      });
 
-    setIsSubmitting(false);
-    setIsSuccess(true);
-    setName('');
-    setEmail('');
-    setSubject('');
-    setMessage('');
-    setErrors({});
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        const errMessage = data.error || t('contact.errors.send_failed');
+        setSubmitError(errMessage);
+        toast.error(errMessage);
+        return;
+      }
+
+      setIsSuccess(true);
+      setName('');
+      setEmail('');
+      setSubject('');
+      setMessage('');
+      setErrors({});
+    } catch {
+      const errMessage = t('contact.errors.send_failed');
+      setSubmitError(errMessage);
+      toast.error(errMessage);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -181,12 +208,16 @@ export default function ContactPage() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit}>
+                <form onSubmit={handleSubmit} noValidate>
                   <div className="mb-5">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-name"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.name_label')}
                     </label>
                     <input
+                      id="contact-name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
@@ -197,10 +228,14 @@ export default function ContactPage() {
                   </div>
 
                   <div className="mb-5">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-email"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.email_label')}
                     </label>
                     <input
+                      id="contact-email"
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -211,10 +246,14 @@ export default function ContactPage() {
                   </div>
 
                   <div className="mb-5">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-subject"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.subject_label')}
                     </label>
                     <input
+                      id="contact-subject"
                       type="text"
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
@@ -227,10 +266,14 @@ export default function ContactPage() {
                   </div>
 
                   <div className="mb-6">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm">
+                    <label
+                      htmlFor="contact-message"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm"
+                    >
                       {t('contact.message_label')}
                     </label>
                     <textarea
+                      id="contact-message"
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       className={`w-full font-montserrat bg-white dark:bg-[#2a2a2a] dark:text-white h-36 border-2 ${errors.message ? 'border-red-500' : 'border-[#E0E0E0] dark:border-neutral-700'} rounded-lg p-4 text-base outline-none resize-none focus:border-[#36D6BA] transition-colors`}
@@ -241,7 +284,17 @@ export default function ContactPage() {
                     )}
                   </div>
 
+                  {submitError && (
+                    <div
+                      role="alert"
+                      className="mb-5 rounded-lg border border-red-400 bg-red-50 dark:bg-red-900/30 px-4 py-3 text-sm font-montserrat text-red-700 dark:text-red-300"
+                    >
+                      {submitError}
+                    </div>
+                  )}
+
                   <button
+                    type="submit"
                     className="w-full font-montserrat font-bold text-white h-12 sm:h-13 rounded-lg text-base sm:text-lg hover:opacity-90 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ backgroundColor: '#269984', border: 'none' }}
                     disabled={isSubmitting}

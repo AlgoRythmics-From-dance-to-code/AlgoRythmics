@@ -14,7 +14,15 @@ export const SearchAnalytics: CollectionConfig = {
     description: 'Track what users search for in the algorithm library.',
   },
   access: {
-    create: ({ req: { user } }) => !!user, // Authenticated users can log searches
+    create: ({ req: { user }, data }) => {
+      if (!user) return false;
+      if (user.role === ROLES.ADMIN) return true;
+      const targetUser =
+        typeof data?.user === 'object' && data.user !== null
+          ? (data.user as { id?: string | number }).id
+          : data?.user;
+      return targetUser === undefined || String(targetUser) === String(user.id);
+    },
     read: ({ req: { user } }) => user?.role === ROLES.ADMIN || user?.role === ROLES.EDITOR,
     update: () => false, // Immutable
     delete: ({ req: { user } }) => user?.role === ROLES.ADMIN,

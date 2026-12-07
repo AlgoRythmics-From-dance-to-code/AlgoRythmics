@@ -70,7 +70,7 @@ export default function VariableWatchPanel({ variables, className = '' }: Variab
                     </span>
                     <motion.span
                       key={`${key}-${val}`}
-                      initial={{ scale: 1.2, color: '#269984' }}
+                      initial={{ scale: 1.2 }}
                       animate={{ scale: 1 }}
                       transition={{ duration: 0.25 }}
                       className={`font-mono text-xs sm:text-sm font-bold truncate ${

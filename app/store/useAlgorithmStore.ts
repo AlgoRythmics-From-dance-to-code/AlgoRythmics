@@ -75,6 +75,7 @@ interface AlgorithmState {
         lastConfidenceRating?: string;
         phaseResults?: Record<string, 'success' | 'fail'>;
         isCompleted?: boolean;
+        shareToken?: string;
       }
     >;
   }) => void;
@@ -89,6 +90,7 @@ interface AlgorithmState {
       phaseResults?: Record<string, 'success' | 'fail'>;
       points?: number;
       isCompleted?: boolean;
+      shareToken?: string;
       totalTimeMs?: number;
       totalMistakes?: number;
       mascotInteractionsTotal?: number;
@@ -265,6 +267,7 @@ export const useAlgorithmStore = create<AlgorithmState>()(
           case 'alive':
           case 'final-challenge':
             updates.aliveCompleted = false;
+            updates.aliveHelpUsed = false;
             updates.aliveBestScore = 0;
             updates.aliveCodeSubmissions = 0;
             updates.aliveLastCode = '';
@@ -504,16 +507,24 @@ export const useAlgorithmStore = create<AlgorithmState>()(
         });
 
         // Smart points subtraction:
-        // Instead of re-summing everything (which breaks legacy points missing from map),
-        // we identify exactly which phases are being removed and subtract their points.
-        const removedIds = (current.completedPhases || []).filter(
-          (id) => !nextCompleted.includes(id),
-        );
+        // Include both completed phases and uncompleted phases with partial phasePoints from phaseIndex onward.
+        const keptSet = new Set(keptPhaseIds);
+        const removedIdsSet = new Set<string>(phaseIds.slice(phaseIndex));
+        (current.completedPhases || []).forEach((id) => {
+          if (!keptSet.has(id)) removedIdsSet.add(id);
+        });
+        Object.keys(current.phasePoints || {}).forEach((id) => {
+          if (!keptSet.has(id)) removedIdsSet.add(id);
+        });
+        const removedIds = Array.from(removedIdsSet);
 
         let pointsToRemove = 0;
         removedIds.forEach((id) => {
-          // Subtract either the recorded points or 10 if missing (legacy baseline)
-          pointsToRemove += current.phasePoints?.[id]?.earned ?? 10;
+          if (current.phasePoints?.[id]) {
+            pointsToRemove += current.phasePoints[id].earned ?? 0;
+          } else if ((current.completedPhases || []).includes(id)) {
+            pointsToRemove += 10;
+          }
         });
 
         const nextPoints = Math.max(0, (current.points || 0) - pointsToRemove);
@@ -594,13 +605,18 @@ export const useAlgorithmStore = create<AlgorithmState>()(
           points: 0,
         };
         const history = current.confidenceResults || {};
+        // Preserve initial confidence rating if the phase already recorded a first-attempt failure
+        const nextRating =
+          current.phaseResults?.[phaseId] === 'fail' && history[phaseId]
+            ? history[phaseId]
+            : rating;
         set({
           courseProgress: {
             ...courseProgress,
             [courseId]: {
               ...current,
               lastConfidenceRating: rating,
-              confidenceResults: { ...history, [phaseId]: rating },
+              confidenceResults: { ...history, [phaseId]: nextRating },
               lastActivityAt: new Date().toISOString(),
             },
           },
@@ -615,12 +631,14 @@ export const useAlgorithmStore = create<AlgorithmState>()(
           points: 0,
         };
         const results = current.phaseResults || {};
+        // Keep initial 'fail' so end-of-course misconception/doubt analytics remain accurate
+        const nextResult = results[phaseId] === 'fail' ? 'fail' : result;
         set({
           courseProgress: {
             ...courseProgress,
             [courseId]: {
               ...current,
-              phaseResults: { ...results, [phaseId]: result },
+              phaseResults: { ...results, [phaseId]: nextResult },
               lastActivityAt: new Date().toISOString(),
             },
           },
@@ -642,12 +660,16 @@ export const useAlgorithmStore = create<AlgorithmState>()(
         const existingMap = current.phasePoints || {};
         const oldEarned = existingMap[phaseId]?.earned || 0;
 
-        // If it was already completed but missing from map, we assume it contributed 0 to our total
-        // OR we treat it as new points. Since we want to be smart:
-        const nextPhasePoints = { ...existingMap, [phaseId]: data };
+        // Retries after a failed attempt cannot earn first-try Mastery bonus points above max
+        const effectiveData =
+          current.phaseResults?.[phaseId] === 'fail'
+            ? { ...data, earned: Math.min(data.earned, data.max) }
+            : data;
+
+        const nextPhasePoints = { ...existingMap, [phaseId]: effectiveData };
 
         // Smart addition: Only add the DIFFERENCE to the total
-        const diff = data.earned - oldEarned;
+        const diff = effectiveData.earned - oldEarned;
         const nextPoints = Math.max(0, (current.points || 0) + diff);
 
         set({
@@ -680,6 +702,14 @@ export const useAlgorithmStore = create<AlgorithmState>()(
     }),
     {
       name: 'algorythmics-learning-storage',
+      partialize: (state) => ({
+        activeCategory: state.activeCategory,
+        searchQuery: state.searchQuery,
+        completedIds: state.completedIds,
+        visualizerProgress: state.visualizerProgress,
+        algorithmProgress: state.algorithmProgress,
+        courseProgress: state.courseProgress,
+      }),
       onRehydrateStorage: () => (state) => {
         state?.setHasRehydrated(true);
       },

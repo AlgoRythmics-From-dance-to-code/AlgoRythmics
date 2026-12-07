@@ -12,6 +12,7 @@ export interface AlgorithmCodeDefinition {
   algorithmId: string;
   pseudocode: CodeLineItem[];
   javascript?: CodeLineItem[];
+  jsLineMap?: Record<number, number>;
 }
 
 export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
@@ -38,6 +39,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 3, 3: 4, 4: 5, 5: 6, 6: 10 },
   },
   'insertion-sort': {
     algorithmId: 'insertion-sort',
@@ -66,6 +68,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 9, 9: 11 },
   },
   'selection-sort': {
     algorithmId: 'selection-sort',
@@ -95,6 +98,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 10, 8: 13 },
   },
   'quick-sort': {
     algorithmId: 'quick-sort',
@@ -126,6 +130,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 10, 9: 11 },
   },
   'merge-sort': {
     algorithmId: 'merge-sort',
@@ -151,7 +156,19 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: '}', indent: 1 },
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
+      { text: 'function merge(arr, left, mid, right) {', indent: 0 },
+      { text: 'const L = arr.slice(left, mid + 1);', indent: 1 },
+      { text: 'const R = arr.slice(mid + 1, right + 1);', indent: 1 },
+      { text: 'let i = 0, j = 0, k = left;', indent: 1 },
+      { text: 'while (i < L.length && j < R.length) {', indent: 1 },
+      { text: 'if (L[i] <= R[j]) arr[k++] = L[i++];', indent: 2 },
+      { text: 'else arr[k++] = R[j++];', indent: 2 },
+      { text: '}', indent: 1 },
+      { text: 'while (i < L.length) arr[k++] = L[i++];', indent: 1 },
+      { text: 'while (j < R.length) arr[k++] = R[j++];', indent: 1 },
+      { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 10, 8: 14, 9: 15, 10: 16 },
   },
   'linear-search': {
     algorithmId: 'linear-search',
@@ -172,6 +189,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return -1;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 7 },
   },
   'binary-search': {
     algorithmId: 'binary-search',
@@ -197,6 +215,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return -1;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 9 },
   },
   'shell-sort': {
     algorithmId: 'shell-sort',
@@ -230,6 +249,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 3, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 9, 9: 3, 10: 12 },
   },
   'heap-sort': {
     algorithmId: 'heap-sort',
@@ -255,7 +275,17 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: '}', indent: 1 },
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
+      { text: 'function heapify(arr, n, i) {', indent: 0 },
+      { text: 'let largest = i, l = 2 * i + 1, r = 2 * i + 2;', indent: 1 },
+      { text: 'if (l < n && arr[l] > arr[largest]) largest = l;', indent: 1 },
+      { text: 'if (r < n && arr[r] > arr[largest]) largest = r;', indent: 1 },
+      {
+        text: 'if (largest !== i) { [arr[i], arr[largest]] = [arr[largest], arr[i]]; heapify(arr, n, largest); }',
+        indent: 1,
+      },
+      { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 3, 3: 4, 4: 5, 5: 6, 6: 10, 7: 11, 8: 12, 9: 13, 10: 14 },
   },
   bogosort: {
     algorithmId: 'bogosort',
@@ -274,6 +304,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return arr;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 1, 2: 2, 3: 3, 4: 3, 5: 5 },
   },
   'n-queens': {
     algorithmId: 'n-queens',
@@ -305,6 +336,7 @@ export const algorithmCodes: Record<string, AlgorithmCodeDefinition> = {
       { text: 'return board;', indent: 1 },
       { text: '}', indent: 0 },
     ],
+    jsLineMap: { 1: 3, 2: 4, 3: 5, 4: 6, 5: 7, 6: 8, 7: 9, 8: 12 },
   },
 };
 

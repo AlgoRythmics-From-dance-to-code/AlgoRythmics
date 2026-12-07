@@ -29,6 +29,15 @@ type MatchPair = {
   isCorrect?: boolean;
 };
 
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export default function MatchingComponent({ phase, courseId, onMistake }: MatchingComponentProps) {
   const { t } = useLocale();
   const { markCoursePhaseComplete, setCoursePhaseResult, setCoursePhasePoints, syncProgress } =
@@ -48,17 +57,64 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
     [phase.matching],
   );
 
-  // Shuffle right side for the challenge
-  const [shuffledRight] = useState(() => [...initialRight].sort(() => Math.random() - 0.5));
+  // Shuffle deterministically after mount to avoid SSR hydration mismatches and Fisher-Yates bias
+  const isDoneRef = React.useRef(isDone);
+  isDoneRef.current = isDone;
+  const prevIsDoneRef = React.useRef(isDone);
 
+  const [shuffledRight, setShuffledRight] = useState(initialRight);
   const [matches, setMatches] = useState<MatchPair[]>(() =>
-    initialLeft.map((l) => ({ leftId: l.id, rightId: null })),
+    initialLeft.map((l, idx) => ({
+      leftId: l.id,
+      rightId: isDone ? (initialRight[idx]?.id ?? null) : null,
+      ...(isDone ? { isCorrect: true } : {}),
+    })),
   );
-
   const [selectedLeft, setSelectedLeft] = useState<string | null>(null);
   const [confidence, setConfidence] = useState<ConfidenceLevel>('high');
   const [evaluation, setEvaluation] = useState<ConfidenceEvaluationResult | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
+
+  const showFeedbackRef = React.useRef(showFeedback);
+  showFeedbackRef.current = showFeedback;
+  const evaluationRef = React.useRef(evaluation);
+  evaluationRef.current = evaluation;
+
+  React.useEffect(() => {
+    const doneNow = isDoneRef.current;
+    setShuffledRight(initialRight.length > 1 ? shuffleArray(initialRight) : initialRight);
+    setMatches(
+      initialLeft.map((l, idx) => ({
+        leftId: l.id,
+        rightId: doneNow ? (initialRight[idx]?.id ?? null) : null,
+        ...(doneNow ? { isCorrect: true } : {}),
+      })),
+    );
+    setSelectedLeft(null);
+    setEvaluation(null);
+    setShowFeedback(false);
+    prevIsDoneRef.current = doneNow;
+  }, [phase.phaseId, initialLeft, initialRight]);
+
+  React.useEffect(() => {
+    const wasDone = prevIsDoneRef.current;
+    prevIsDoneRef.current = isDone;
+
+    if (wasDone && !isDone) {
+      setMatches(initialLeft.map((l) => ({ leftId: l.id, rightId: null })));
+      setSelectedLeft(null);
+      setEvaluation(null);
+      setShowFeedback(false);
+    } else if (!wasDone && isDone && !showFeedbackRef.current && !evaluationRef.current) {
+      setMatches(
+        initialLeft.map((l, idx) => ({
+          leftId: l.id,
+          rightId: initialRight[idx]?.id ?? null,
+          isCorrect: true,
+        })),
+      );
+    }
+  }, [isDone, initialLeft, initialRight]);
 
   useReportMascotScreen(
     'match',
@@ -78,12 +134,20 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
       }),
       [initialLeft, shuffledRight, selectedLeft, matches, confidence, evaluation, isDone],
     ),
+    !!isDone,
   );
 
   const { setCourseConfidenceRating } = useAlgorithmStore();
 
   const handleLeftSelect = (id: string) => {
     if (isDone || showFeedback || evaluation) return;
+    // Clicking an already selected & matched left item unpairs it; otherwise selects it
+    const existing = matches.find((m) => m.leftId === id);
+    if (selectedLeft === id && existing?.rightId) {
+      setMatches((prev) => prev.map((m) => (m.leftId === id ? { ...m, rightId: null } : m)));
+      setSelectedLeft(null);
+      return;
+    }
     setSelectedLeft(id);
   };
 
@@ -110,10 +174,20 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
   };
 
   const checkMatches = () => {
+    if (isDone || showFeedback || evaluation || matches.length === 0) return;
+
+    const isConfidenceEnabled = phase.askConfidence !== false;
+    const effectiveConfidence: ConfidenceLevel = isConfidenceEnabled ? confidence : 'medium';
+
     const results = matches.map((m) => {
-      const leftIdx = parseInt(m.leftId.split('-')[1]);
-      const rightIdx = m.rightId ? parseInt(m.rightId.split('-')[1]) : -1;
-      return { ...m, isCorrect: leftIdx === rightIdx };
+      const leftIdx = parseInt(m.leftId.split('-')[1], 10);
+      const expectedRightText = initialRight[leftIdx]?.text?.trim();
+      const selectedRight = shuffledRight.find((r) => r.id === m.rightId);
+      const isCorrect =
+        selectedRight !== undefined &&
+        expectedRightText !== undefined &&
+        selectedRight.text.trim() === expectedRightText;
+      return { ...m, isCorrect };
     });
 
     setMatches(results);
@@ -121,16 +195,23 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
 
     const correctCount = results.filter((r) => r.isCorrect).length;
     const totalCount = results.length;
-    const allCorrect = correctCount === totalCount;
+    const allCorrect = totalCount > 0 && correctCount === totalCount;
 
     const maxPoints = phase.maxPoints ?? 10;
-    const evalResult = evaluateConfidence({
+    const rawEvalResult = evaluateConfidence({
       isCorrect: allCorrect,
-      confidence,
+      confidence: effectiveConfidence,
       basePoints: maxPoints,
       hintCopy: phase.hintCopy,
       summary: phase.summary,
     });
+    const evalResult: ConfidenceEvaluationResult = isConfidenceEnabled
+      ? rawEvalResult
+      : {
+          ...rawEvalResult,
+          bonusPoints: 0,
+          scoreMultiplier: 1.0,
+        };
     setEvaluation(evalResult);
 
     trackEvent('matching_checked', {
@@ -138,7 +219,7 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
       correctCount,
       totalCount,
       allCorrect,
-      confidence,
+      confidence: isConfidenceEnabled ? effectiveConfidence : undefined,
       matrix: results.map((r) => ({
         left: initialLeft.find((l) => l.id === r.leftId)?.text,
         right: shuffledRight.find((right) => right.id === r.rightId)?.text,
@@ -164,7 +245,9 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
     });
 
     setCoursePhaseResult(courseId, phase.phaseId, allCorrect ? 'success' : 'fail');
-    setCourseConfidenceRating(courseId, phase.phaseId, confidence);
+    if (isConfidenceEnabled) {
+      setCourseConfidenceRating(courseId, phase.phaseId, effectiveConfidence);
+    }
 
     if (allCorrect || !evalResult.canRetry) {
       markCoursePhaseComplete(courseId, phase.phaseId);
@@ -244,17 +327,25 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
           <div className="grid grid-cols-1 gap-3">
             {shuffledRight.map((item, idx) => {
               const isUsed = matches.some((m) => m.rightId === item.id);
+              const isPairedToSelected =
+                !!selectedLeft &&
+                matches.some((m) => m.leftId === selectedLeft && m.rightId === item.id);
+              const canClickRight = !isDone && !showFeedback && !evaluation && !!selectedLeft;
               return (
                 <button
                   key={item.id}
                   data-mascot-anchor={`match-right-${idx}`}
                   type="button"
-                  disabled={isDone || showFeedback || isUsed}
+                  disabled={!canClickRight && isUsed}
                   onClick={() => handleRightSelect(item.id)}
                   className={`p-4 sm:p-5 rounded-2xl border-2 font-bold text-sm transition-all text-left ${
-                    isUsed
-                      ? 'border-transparent bg-gray-100/50 dark:bg-white/[0.02] text-gray-400 dark:text-gray-600 opacity-40 cursor-not-allowed'
-                      : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 text-gray-800 dark:text-gray-200 hover:border-[#269984] hover:shadow-lg active:scale-[0.99]'
+                    isPairedToSelected
+                      ? 'border-[#269984] bg-[#269984]/10 text-[#269984] dark:text-[#36D6BA]'
+                      : isUsed
+                        ? canClickRight
+                          ? 'border-gray-200/40 dark:border-white/5 bg-gray-100/50 dark:bg-white/[0.02] text-gray-500 dark:text-gray-400 opacity-70 hover:opacity-100 hover:border-[#269984]/50'
+                          : 'border-transparent bg-gray-100/50 dark:bg-white/[0.02] text-gray-400 dark:text-gray-600 opacity-40 cursor-not-allowed'
+                        : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 text-gray-800 dark:text-gray-200 hover:border-[#269984] hover:shadow-lg active:scale-[0.99]'
                   }`}
                 >
                   {item.text}

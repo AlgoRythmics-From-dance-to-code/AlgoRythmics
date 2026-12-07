@@ -14,6 +14,8 @@ import * as migration_20260726_081543_add_bug_reports from './20260726_081543_ad
 import * as migration_20260726_081627_add_bug_reports from './20260726_081627_add_bug_reports';
 import * as migration_20260816_085958 from './20260816_085958';
 import * as migration_20261031_210053 from './20261031_210053';
+import * as migration_20261201_193000_add_ai_settings_mascot_fields from './20261201_193000_add_ai_settings_mascot_fields';
+import * as migration_20261202_200000_ensure_schema_completeness from './20261202_200000_ensure_schema_completeness';
 
 export const migrations = [
   {
@@ -94,6 +96,16 @@ export const migrations = [
   {
     up: migration_20261031_210053.up,
     down: migration_20261031_210053.down,
-    name: '20261031_210053'
+    name: '20261031_210053',
+  },
+  {
+    up: migration_20261201_193000_add_ai_settings_mascot_fields.up,
+    down: migration_20261201_193000_add_ai_settings_mascot_fields.down,
+    name: '20261201_193000_add_ai_settings_mascot_fields',
+  },
+  {
+    up: migration_20261202_200000_ensure_schema_completeness.up,
+    down: migration_20261202_200000_ensure_schema_completeness.down,
+    name: '20261202_200000_ensure_schema_completeness',
   },
 ];

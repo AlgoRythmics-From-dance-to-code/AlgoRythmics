@@ -38,7 +38,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
 
     result.push({
       array: [...arr],
-      activeIndices: [start, end],
+      activeIndices: [],
       swapping: false,
       sortedIndices: [...sorted],
       description: `Merging subarrays: [${start}-${mid}] and [${mid + 1}-${end}]`,
@@ -59,9 +59,20 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
 
     while (i < leftArr.length && j < rightArr.length) {
       comparisons++;
+      const leftCurrentIdx = arr.findIndex(
+        (item, idx) => idx >= k && idx <= end && item.id === leftArr[i].id,
+      );
+      const rightCurrentIdx = arr.findIndex(
+        (item, idx) => idx >= k && idx <= end && item.id === rightArr[j].id,
+      );
+      const activeIndices: number[] = [];
+      if (leftCurrentIdx !== -1) activeIndices.push(leftCurrentIdx);
+      if (rightCurrentIdx !== -1 && rightCurrentIdx !== leftCurrentIdx)
+        activeIndices.push(rightCurrentIdx);
+
       result.push({
         array: [...arr],
-        activeIndices: [start + i, mid + 1 + j],
+        activeIndices: activeIndices.length > 0 ? activeIndices : [k],
         swapping: false,
         sortedIndices: [...sorted],
         description: `Comparing elements: ${leftArr[i].val} and ${rightArr[j].val}`,
@@ -96,6 +107,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
       }
 
       if (foundIdx !== -1 && foundIdx !== k) {
+        const fromLeft = leftArr[i].val <= rightArr[j].val;
         const temp = arr[k];
         arr[k] = arr[foundIdx];
         arr[foundIdx] = temp;
@@ -110,7 +122,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
           comparisons,
           swapCount,
           pass: 0,
-          highlightLine: 9,
+          highlightLine: fromLeft ? 9 : 10,
           variables: {
             k,
             placedVal: arr[k].val,
@@ -119,6 +131,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
           },
         });
       } else if (foundIdx === k) {
+        const fromLeft = leftArr[i].val <= rightArr[j].val;
         result.push({
           array: [...arr],
           activeIndices: [k],
@@ -128,7 +141,7 @@ export function generateMergeSortSteps(initialValues: number[]): SortStep[] {
           comparisons,
           swapCount,
           pass: 0,
-          highlightLine: 9,
+          highlightLine: fromLeft ? 9 : 10,
           variables: {
             k,
             placedVal: arr[k].val,

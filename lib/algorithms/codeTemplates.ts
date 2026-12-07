@@ -56,11 +56,11 @@ export const bubbleSortTemplate: CodeTemplate = {
     },
     {
       id: 'blank2',
-      answer: 'arr.length - i - 1',
+      answer: 'arr.length - i - 2',
       placeholder: '________________',
       widthCh: 18,
-      options: ['arr.length - i - 1', 'arr.length - 1', 'arr.length - i', 'i'],
-      hint: 'Each pass, one more element is already sorted at the end.',
+      options: ['arr.length - i - 2', 'arr.length - i - 1', 'arr.length - 1', 'i'],
+      hint: 'Each pass, one more element is already sorted at the end (and we compare j with j + 1).',
     },
     {
       id: 'blank3',
@@ -159,19 +159,19 @@ export const selectionSortTemplate: CodeTemplate = {
   blanks: [
     {
       id: 'blank1',
-      answer: 'arr.length - 1',
+      answer: 'arr.length - 2',
       placeholder: '____________',
       widthCh: 14,
-      options: ['arr.length - 1', 'arr.length', 'n', 'arr.length + 1'],
+      options: ['arr.length - 2', 'arr.length - 1', 'arr.length', 'n'],
       hint: 'The loop should process all but the last element.',
     },
     {
       id: 'blank2',
-      answer: 'arr.length',
-      placeholder: '__________',
-      widthCh: 10,
-      options: ['arr.length', 'arr.length - 1', 'i', 'n'],
-      hint: 'The inner loop looks at the rest of the array.',
+      answer: 'arr.length - 1',
+      placeholder: '____________',
+      widthCh: 14,
+      options: ['arr.length - 1', 'arr.length', 'i', 'n'],
+      hint: 'The inner loop looks at the rest of the array up to the last index.',
     },
     {
       id: 'blank3',
@@ -435,11 +435,11 @@ export const shellSortTemplate: CodeTemplate = {
     },
     {
       id: 'blank2',
-      answer: 'arr.length',
-      placeholder: '__________',
-      widthCh: 10,
-      options: ['arr.length', 'n', 'gap', 'i'],
-      hint: 'The loop should process the rest of the array elements.',
+      answer: 'arr.length - 1',
+      placeholder: '____________',
+      widthCh: 14,
+      options: ['arr.length - 1', 'arr.length', 'gap', 'i'],
+      hint: 'The loop should process the rest of the array elements up to the last index.',
     },
     {
       id: 'blank3',

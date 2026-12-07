@@ -110,10 +110,14 @@ export default function ForgotPasswordPage() {
 
                 <form onSubmit={handleSubmit}>
                   <div className="mb-8">
-                    <label className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm sm:text-base select-none">
+                    <label
+                      htmlFor="forgot-password-email"
+                      className="font-montserrat font-bold text-black dark:text-white block mb-2 text-sm sm:text-base select-none"
+                    >
                       {t('login.forgot_password_email_label')}
                     </label>
                     <input
+                      id="forgot-password-email"
                       type="email"
                       required
                       value={email}

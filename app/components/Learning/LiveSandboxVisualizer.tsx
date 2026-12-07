@@ -15,11 +15,13 @@ import type { SimulationResult } from '../../../lib/algorithms/liveSimulator';
 
 interface LiveSandboxVisualizerProps {
   simulation: SimulationResult;
+  algorithmId?: string;
   className?: string;
 }
 
 export default function LiveSandboxVisualizer({
   simulation,
+  algorithmId,
   className = '',
 }: LiveSandboxVisualizerProps) {
   const { t } = useLocale();
@@ -39,12 +41,19 @@ export default function LiveSandboxVisualizer({
 
   const getStatusBadge = () => {
     switch (simulation.status) {
-      case 'success':
+      case 'success': {
+        const successTitle =
+          algorithmId === 'linear-search' || algorithmId === 'binary-search'
+            ? t('sandbox.status_success_search') || 'Target Found'
+            : algorithmId === 'n-queens'
+              ? t('sandbox.status_success_queens') || 'Valid Placement'
+              : t('sandbox.status_success') || 'Sorted (Ascending)';
         return {
           icon: <CheckCircle2 className="w-4 h-4 text-green-500" />,
           bg: 'bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20',
-          title: t('sandbox.status_success') || 'Sorted (Ascending)',
+          title: successTitle,
         };
+      }
       case 'reversed':
         return {
           icon: <AlertTriangle className="w-4 h-4 text-orange-500" />,
@@ -111,7 +120,11 @@ export default function LiveSandboxVisualizer({
             {simulation.resultArray.map((val, idx) => {
               const isSuccess = simulation.status === 'success';
               const isReversed = simulation.status === 'reversed';
-              const isFound = simulation.target !== undefined && val === simulation.target;
+              const isQueens = simulation.feedbackKey === 'sandbox.feedback_success_queens';
+              const isFound =
+                simulation.foundIndex !== undefined
+                  ? idx === simulation.foundIndex
+                  : simulation.target !== undefined && val === simulation.target;
 
               let bgColor = '#cbd5e1'; // neutral slate
               let textColor = 'text-gray-500';
@@ -160,7 +173,7 @@ export default function LiveSandboxVisualizer({
                     layout
                     className={`absolute -top-6 left-1/2 -translate-x-1/2 font-montserrat text-xs sm:text-sm ${textColor}`}
                   >
-                    {val}
+                    {isQueens ? `R${idx}:C${val}` : val}
                   </motion.span>
                 </motion.div>
               );

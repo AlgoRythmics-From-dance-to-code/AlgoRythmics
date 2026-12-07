@@ -2,6 +2,14 @@ import { auth } from '../../../../auth';
 import { getPayloadInstance } from '../../../../lib/payload';
 import { NextResponse } from 'next/server';
 import type { User, AlgorithmProgress } from '../../../../payload-types';
+import { ALGORITHMS, ROLES } from '../../../../lib/constants';
+import { signCertificateToken } from '../../../../lib/certificates/signToken';
+import {
+  VALID_ALGORITHM_IDS,
+  sanitizeAlgorithmProgressUpdates,
+  mergeAlgorithmProgressUpdates,
+  computeAlgorithmAggregates,
+} from '../../../../lib/algorithms/progressHelper';
 
 export async function GET() {
   const session = await auth();
@@ -13,6 +21,9 @@ export async function GET() {
   try {
     const payload = await getPayloadInstance();
     const userId = Number(session.user.id);
+    if (!Number.isFinite(userId)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const [user, progressDocs, courseProgressDocs] = await Promise.all([
       payload.findByID({
         collection: 'users',
@@ -65,6 +76,7 @@ export async function GET() {
         phaseResults: pDoc.phaseResults,
         points: pDoc.points || 0,
         isCompleted: !!pDoc.isCompleted,
+        shareToken: pDoc.isCompleted ? signCertificateToken(userId, pDoc.courseId) : undefined,
         totalTimeMs: pDoc.totalTimeMs || 0,
         totalMistakes: pDoc.totalMistakes || 0,
         mascotInteractionsTotal: pDoc.mascotInteractionsTotal || 0,
@@ -113,6 +125,9 @@ export async function POST(req: Request) {
 
     const payload = await getPayloadInstance();
     const userId = Number(session.user.id);
+    if (!Number.isFinite(userId)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
 
     // Fetch user and existing progress records in parallel upfront (avoids duplicate queries at the end)
     const [userDoc, allAlgoDocsResult, allCourseDocsResult] = await Promise.all([
@@ -131,24 +146,6 @@ export async function POST(req: Request) {
       }),
     ]);
 
-    // Get completed course IDs from slugs
-    let completedCourseIds: (string | number)[] = [];
-    if (courseProgress && typeof courseProgress === 'object') {
-      const completedSlugs = Object.entries(courseProgress)
-        .filter(([, data]) => data && (data as { isCompleted?: boolean }).isCompleted)
-        .map(([slug]) => slug);
-
-      if (completedSlugs.length > 0) {
-        const { docs: courseDocs } = await payload.find({
-          collection: 'courses',
-          where: { slug: { in: completedSlugs } },
-          depth: 0,
-          limit: 100,
-        });
-        completedCourseIds = courseDocs.map((c) => c.id);
-      }
-    }
-
     const existingByAlgoId = new Map(
       allAlgoDocsResult.docs.map((doc) => [
         String((doc as unknown as AlgorithmProgress).algorithmId),
@@ -165,6 +162,7 @@ export async function POST(req: Request) {
       mascotInteractionsTotal?: number;
       completedPhases?: string[];
       isCompleted?: boolean;
+      firstStartedAt?: string;
     };
 
     const existingBySlug = new Map(
@@ -178,125 +176,23 @@ export async function POST(req: Request) {
     if (algorithmProgress && typeof algorithmProgress === 'object') {
       const now = new Date().toISOString();
       const progressEntries = Object.entries(algorithmProgress).filter(
-        ([, data]) => data && typeof data === 'object',
+        ([id, data]) => VALID_ALGORITHM_IDS.has(id) && data && typeof data === 'object',
       ) as [string, Record<string, unknown>][];
 
       await Promise.all(
         progressEntries.map(async ([id, data]) => {
           const existingDoc = existingByAlgoId.get(id);
-          const merged = {
-            ...(existingDoc || {}),
-            ...(data as Record<string, unknown>),
-          };
+          const { updates, resetFlags } = sanitizeAlgorithmProgressUpdates(data);
 
-          const updates = { ...(data as Record<string, unknown>) };
-          delete updates.user;
-          delete updates.algorithmId;
-          delete updates.id;
-          delete updates.createdAt;
-          delete updates.updatedAt;
+          mergeAlgorithmProgressUpdates(existingDoc, updates, resetFlags);
 
-          if (existingDoc) {
-            const completionFlags = [
-              'videoWatched',
-              'animationCompleted',
-              'controlCompleted',
-              'createCompleted',
-              'aliveCompleted',
-            ] as const;
-            for (const flag of completionFlags) {
-              if (
-                (existingDoc as unknown as Record<string, unknown>)[flag] === true &&
-                updates[flag] === false
-              ) {
-                delete updates[flag];
-              }
-            }
-
-            if (updates.controlBestScore !== undefined)
-              updates.controlBestScore = Math.max(
-                existingDoc.controlBestScore || 0,
-                updates.controlBestScore as number,
-              );
-            if (updates.controlAttempts !== undefined)
-              updates.controlAttempts = Math.max(
-                existingDoc.controlAttempts || 0,
-                updates.controlAttempts as number,
-              );
-            if (updates.createAttempts !== undefined)
-              updates.createAttempts = Math.max(
-                existingDoc.createAttempts || 0,
-                updates.createAttempts as number,
-              );
-            if (updates.createBlanksCorrectFirst !== undefined)
-              updates.createBlanksCorrectFirst = Math.max(
-                existingDoc.createBlanksCorrectFirst || 0,
-                updates.createBlanksCorrectFirst as number,
-              );
-            if (updates.aliveBestScore !== undefined)
-              updates.aliveBestScore = Math.max(
-                existingDoc.aliveBestScore || 0,
-                updates.aliveBestScore as number,
-              );
-            if (updates.aliveCodeSubmissions !== undefined)
-              updates.aliveCodeSubmissions = Math.max(
-                existingDoc.aliveCodeSubmissions || 0,
-                updates.aliveCodeSubmissions as number,
-              );
-            if (updates.animationTotalTimeMs !== undefined)
-              updates.animationTotalTimeMs = Math.max(
-                existingDoc.animationTotalTimeMs || 0,
-                updates.animationTotalTimeMs as number,
-              );
-            if (updates.videoWatchTimeMs !== undefined)
-              updates.videoWatchTimeMs = Math.max(
-                existingDoc.videoWatchTimeMs || 0,
-                updates.videoWatchTimeMs as number,
-              );
-            if (updates.controlTotalTimeMs !== undefined)
-              updates.controlTotalTimeMs = Math.max(
-                existingDoc.controlTotalTimeMs || 0,
-                updates.controlTotalTimeMs as number,
-              );
-            if (updates.createTotalTimeMs !== undefined)
-              updates.createTotalTimeMs = Math.max(
-                existingDoc.createTotalTimeMs || 0,
-                updates.createTotalTimeMs as number,
-              );
-            if (updates.aliveTotalTimeMs !== undefined)
-              updates.aliveTotalTimeMs = Math.max(
-                existingDoc.aliveTotalTimeMs || 0,
-                updates.aliveTotalTimeMs as number,
-              );
-            if (updates.controlBestTimeMs !== undefined && existingDoc.controlBestTimeMs) {
-              updates.controlBestTimeMs = Math.min(
-                existingDoc.controlBestTimeMs,
-                updates.controlBestTimeMs as number,
-              );
-            }
-          }
-
-          const totalTime =
-            ((merged.videoWatchTimeMs as number) || 0) +
-            ((merged.animationTotalTimeMs as number) || 0) +
-            ((merged.controlTotalTimeMs as number) || 0) +
-            ((merged.createTotalTimeMs as number) || 0) +
-            ((merged.aliveTotalTimeMs as number) || 0);
-
-          const protectedMerged = {
-            ...(existingDoc || {}),
-            ...updates,
-          };
-
-          let overall = 0;
-          if (protectedMerged.videoWatched) overall += 20;
-          if (protectedMerged.animationCompleted) overall += 20;
-          if (protectedMerged.controlCompleted) overall += 20;
-          if (protectedMerged.createCompleted) overall += 20;
-          if (protectedMerged.aliveCompleted) overall += 20;
-
-          updates.totalTimeSpentMs = totalTime;
-          updates.overallProgress = overall;
+          const { totalTimeSpentMs, overallProgress } = computeAlgorithmAggregates(
+            id,
+            existingDoc,
+            updates,
+          );
+          updates.totalTimeSpentMs = totalTimeSpentMs;
+          updates.overallProgress = overallProgress;
 
           if (existingDoc) {
             const updated = await payload.update({
@@ -332,48 +228,143 @@ export async function POST(req: Request) {
         ([, data]) => data && typeof data === 'object',
       ) as [string, Record<string, unknown>][];
 
+      // Fetch course blueprints from DB to validate slugs, visibility, phaseIds, and maxPoints
+      const requestedSlugs = courseEntries.map(([slug]) => slug).filter(Boolean);
+      const courseMetaBySlug = new Map<
+        string,
+        { phaseIds: Set<string>; maxPossiblePoints: number }
+      >();
+      if (requestedSlugs.length > 0) {
+        const { docs: courseDocs } = await payload.find({
+          collection: 'courses',
+          where: { slug: { in: requestedSlugs } },
+          depth: 0,
+          limit: requestedSlugs.length,
+        });
+        courseDocs.forEach((cDoc) => {
+          const raw = cDoc as unknown as {
+            slug?: string;
+            visibility?: string;
+            instructor?: number | string | { id?: number | string } | null;
+            phases?: Array<{ phaseId?: string; maxPoints?: number }>;
+          };
+          if (!raw.slug) return;
+          if (raw.visibility === 'private') {
+            const instructorId =
+              raw.instructor && typeof raw.instructor === 'object'
+                ? String(raw.instructor.id ?? '')
+                : raw.instructor !== undefined && raw.instructor !== null
+                  ? String(raw.instructor)
+                  : '';
+            if (userDoc.role !== ROLES.ADMIN && instructorId !== String(userId)) {
+              return;
+            }
+          }
+          const phaseIds = new Set<string>();
+          let maxPossiblePoints = 0;
+          if (Array.isArray(raw.phases)) {
+            raw.phases.forEach((p) => {
+              if (p?.phaseId) phaseIds.add(String(p.phaseId));
+              const pts =
+                typeof p?.maxPoints === 'number' && Number.isFinite(p.maxPoints)
+                  ? Math.max(0, p.maxPoints)
+                  : 10;
+              maxPossiblePoints += pts;
+            });
+          }
+          courseMetaBySlug.set(raw.slug, { phaseIds, maxPossiblePoints });
+        });
+      }
+
+      const toFiniteNonNeg = (val: unknown, fallback = 0): number => {
+        const n = Number(val);
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      };
+
       await Promise.all(
         courseEntries.map(async ([slug, data]) => {
+          const courseMeta = courseMetaBySlug.get(slug);
+          if (!courseMeta) {
+            // Ignore unknown/nonexistent/unauthorized private course slugs
+            return;
+          }
+
           const updates = { ...data } as Record<string, unknown>;
           delete updates.user;
           delete updates.courseId;
           delete updates.id;
           delete updates.createdAt;
           delete updates.updatedAt;
+          delete updates.shareToken;
 
           const existing = existingBySlug.get(slug);
 
+          // Filter & deduplicate completedPhases against actual phases of the course
+          const rawCompletedPhases = Array.isArray(updates.completedPhases)
+            ? updates.completedPhases
+            : existing?.completedPhases || [];
+          const validCompletedPhases = Array.from(new Set(rawCompletedPhases.map(String))).filter(
+            (pid) => courseMeta.phaseIds.has(pid),
+          );
+          updates.completedPhases = validCompletedPhases;
+
+          // Derive completion strictly server-side from verified completedPhases
+          updates.isCompleted =
+            courseMeta.phaseIds.size > 0 && validCompletedPhases.length >= courseMeta.phaseIds.size;
+
+          const maxPointsAllowed =
+            courseMeta.phaseIds.size > 0
+              ? Math.max(0, Math.round(courseMeta.maxPossiblePoints * 1.5))
+              : 100;
+
+          if (updates.points !== undefined) {
+            updates.points = Math.max(
+              0,
+              Math.min(maxPointsAllowed, Math.round(toFiniteNonNeg(updates.points, 0))),
+            );
+          }
+
           if (existing) {
-            if (updates.completedPhases !== undefined) {
-              updates.completedPhases = updates.completedPhases as string[];
-            }
-            if (updates.points !== undefined) {
-              updates.points = (updates.points as number) || 0;
-            }
+            updates.firstStartedAt =
+              existing.firstStartedAt || (updates.firstStartedAt as string) || now;
 
             updates.totalTimeMs = Math.max(
               existing.totalTimeMs || 0,
-              (updates.totalTimeMs as number) || 0,
+              toFiniteNonNeg(updates.totalTimeMs, 0),
             );
             updates.totalMistakes = Math.max(
               existing.totalMistakes || 0,
-              (updates.totalMistakes as number) || 0,
+              toFiniteNonNeg(updates.totalMistakes, 0),
             );
             updates.mascotInteractionsTotal = Math.max(
               existing.mascotInteractionsTotal || 0,
-              (updates.mascotInteractionsTotal as number) || 0,
+              toFiniteNonNeg(updates.mascotInteractionsTotal, 0),
             );
 
             const updated = await payload.update({
               collection: 'course-progress',
               id: existing.id,
-              data: { ...updates, updatedAt: now },
+              data: { ...updates, lastActivityAt: now },
             });
             existingBySlug.set(slug, updated as unknown as CourseProgRecord);
           } else {
+            const firstStartedAt =
+              typeof updates.firstStartedAt === 'string' && updates.firstStartedAt
+                ? updates.firstStartedAt
+                : now;
+            updates.totalTimeMs = toFiniteNonNeg(updates.totalTimeMs, 0);
+            updates.totalMistakes = toFiniteNonNeg(updates.totalMistakes, 0);
+            updates.mascotInteractionsTotal = toFiniteNonNeg(updates.mascotInteractionsTotal, 0);
+
             const created = await payload.create({
               collection: 'course-progress',
-              data: { ...updates, user: userId, courseId: slug, createdAt: now, updatedAt: now },
+              data: {
+                ...updates,
+                user: userId,
+                courseId: slug,
+                firstStartedAt,
+                lastActivityAt: now,
+              },
             });
             existingBySlug.set(slug, created as unknown as CourseProgRecord);
           }
@@ -384,6 +375,22 @@ export async function POST(req: Request) {
     // 3. Compute aggregated learningStats in memory from the up-to-date maps and update User once
     const allAlgoDocs = Array.from(existingByAlgoId.values());
     const allCourseDocs = Array.from(existingBySlug.values());
+
+    // Derive completedCourseIds from all persisted CourseProgress docs so partial updates don't wipe completedCourses
+    let completedCourseIds: (string | number)[] = [];
+    const completedCourseSlugs = allCourseDocs
+      .filter((doc) => doc.isCompleted)
+      .map((doc) => doc.courseId)
+      .filter(Boolean);
+    if (completedCourseSlugs.length > 0) {
+      const { docs: courseDocs } = await payload.find({
+        collection: 'courses',
+        where: { slug: { in: completedCourseSlugs } },
+        depth: 0,
+        limit: 100,
+      });
+      completedCourseIds = courseDocs.map((c) => c.id);
+    }
 
     let totalTimeSpentMs = 0;
     let totalMistakes = 0;
@@ -417,7 +424,19 @@ export async function POST(req: Request) {
     });
 
     const existingStats = (userDoc.learningStats || {}) as Record<string, unknown>;
-    const totalAlgorithmsCompleted = completedIds?.length || 0;
+    const existingCompletedAlgorithms = Array.isArray(userDoc.completedAlgorithms)
+      ? userDoc.completedAlgorithms
+      : [];
+    const validAlgoIds = new Set(ALGORITHMS.map((a) => a.id));
+    const rawCompletedAlgos =
+      completedIds !== undefined ? completedIds : existingCompletedAlgorithms;
+    const sanitizedCompletedAlgos = Array.isArray(rawCompletedAlgos)
+      ? Array.from(new Set(rawCompletedAlgos.map(String))).filter((id) => validAlgoIds.has(id))
+      : [];
+    const validCompletedAlgoCount = sanitizedCompletedAlgos.length;
+    totalPoints += validCompletedAlgoCount * 100;
+
+    const totalAlgorithmsCompleted = validCompletedAlgoCount;
     const totalCoursesCompleted = allCourseDocs.filter((doc) => doc.isCompleted).length;
     const totalCoursesStarted = allCourseDocs.length;
 
@@ -474,7 +493,8 @@ export async function POST(req: Request) {
     const averageScore = scoreCount > 0 ? Math.round(totalScoreSum / scoreCount) : 0;
 
     // --- Preferred Speed Calculation ---
-    let preferredSpeed = 1;
+    let preferredSpeed =
+      typeof existingStats.preferredSpeed === 'number' ? existingStats.preferredSpeed : 1;
     if (visualizerProgress && typeof visualizerProgress === 'object') {
       const speeds = Object.values(visualizerProgress)
         .map((v) => (v as { speed?: number })?.speed)
@@ -484,34 +504,41 @@ export async function POST(req: Request) {
       }
     }
 
+    const userUpdateData: Partial<User> = {
+      completedCourses: completedCourseIds as User['completedCourses'],
+      learningStats: {
+        ...existingStats,
+        totalTimeSpentMs,
+        totalMistakes,
+        totalHintsUsed,
+        totalPoints,
+        totalControlAttempts,
+        totalCreateAttempts,
+        totalAliveAttempts,
+        totalAlgorithmsStarted,
+        totalAlgorithmsCompleted,
+        totalCoursesStarted,
+        totalCoursesCompleted,
+        currentStreak,
+        longestStreak,
+        averageScore,
+        preferredSpeed,
+        lastActiveDate: new Date().toISOString(),
+      },
+    };
+
+    if (completedIds !== undefined) {
+      userUpdateData.completedAlgorithms = sanitizedCompletedAlgos as User['completedAlgorithms'];
+    }
+    if (visualizerProgress !== undefined) {
+      userUpdateData.visualizerProgress = visualizerProgress as User['visualizerProgress'];
+    }
+
     // Single combined user update for both completed arrays and learningStats
     await payload.update({
       collection: 'users',
       id: userId,
-      data: {
-        completedAlgorithms: completedIds as User['completedAlgorithms'],
-        completedCourses: completedCourseIds as User['completedCourses'],
-        visualizerProgress: (visualizerProgress || {}) as User['visualizerProgress'],
-        learningStats: {
-          ...existingStats,
-          totalTimeSpentMs,
-          totalMistakes,
-          totalHintsUsed,
-          totalPoints,
-          totalControlAttempts,
-          totalCreateAttempts,
-          totalAliveAttempts,
-          totalAlgorithmsStarted,
-          totalAlgorithmsCompleted,
-          totalCoursesStarted,
-          totalCoursesCompleted,
-          currentStreak,
-          longestStreak,
-          averageScore,
-          preferredSpeed,
-          lastActiveDate: new Date().toISOString(),
-        },
-      },
+      data: userUpdateData,
     });
 
     return NextResponse.json({ success: true });

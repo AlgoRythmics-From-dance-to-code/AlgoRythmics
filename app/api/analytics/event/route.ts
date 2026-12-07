@@ -2,6 +2,7 @@ import { auth } from '../../../../auth';
 import { getPayloadInstance } from '../../../../lib/payload';
 import { NextResponse } from 'next/server';
 import type { LearningEvent } from '../../../../payload-types';
+import logger from '../../../../lib/logger';
 
 interface LearningEventInput {
   algorithmId?: string;
@@ -32,8 +33,18 @@ export async function POST(req: Request) {
 
     // Cap at 50 events per batch to prevent abuse
     const batch = events.slice(0, 50);
-    const payload = await getPayloadInstance();
     const userId = Number(session.user.id);
+    if (!Number.isFinite(userId)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const payload = await getPayloadInstance();
+
+    const sanitizeDuration = (val: unknown): number => {
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        return Math.min(val, 300000);
+      }
+      return 0;
+    };
 
     // Insert events
     const insertPromises = batch.map((evt) =>
@@ -47,22 +58,31 @@ export async function POST(req: Request) {
           eventType: evt.eventType,
           eventData: evt.eventData || {},
           sessionId: evt.sessionId,
-          durationMs: evt.durationMs || 0,
+          durationMs: sanitizeDuration(evt.durationMs),
         },
       }),
     );
 
-    await Promise.allSettled(insertPromises);
+    const results = await Promise.allSettled(insertPromises);
 
-    // Aggregate time spent from this batch
-    const totalDurationMs = batch.reduce((sum, e) => sum + (e.durationMs || 0), 0);
+    // Aggregate time spent and count only from successfully inserted events
+    let totalDurationMs = 0;
+    let succeededCount = 0;
+    results.forEach((res, index) => {
+      if (res.status === 'fulfilled') {
+        succeededCount += 1;
+        totalDurationMs += sanitizeDuration(batch[index]?.durationMs);
+      } else {
+        logger.warn(
+          { userId, eventType: batch[index]?.eventType, error: res.reason },
+          'Failed to insert learning event in batch',
+        );
+      }
+    });
 
     // Update user learning stats (best-effort)
     if (totalDurationMs > 0) {
       try {
-        // Ideally use an atomic DB increment here, e.g. sql`UPDATE users SET ...`
-        // For now using read-modify-write since it's Next Auth/Payload abstraction.
-        // We aggregate per-batch to minimize writes.
         const user = await payload.findByID({ collection: 'users', id: userId, depth: 0 });
         const stats = (user.learningStats as Record<string, number | string | null>) || {};
 
@@ -82,7 +102,7 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json({ success: true, count: batch.length });
+    return NextResponse.json({ success: true, count: succeededCount });
   } catch (error) {
     console.error('[Analytics] Failed to save events:', error);
     return NextResponse.json({ error: 'Failed to save events' }, { status: 500 });

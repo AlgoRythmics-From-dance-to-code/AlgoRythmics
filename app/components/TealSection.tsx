@@ -69,14 +69,12 @@ export default function TealSection() {
                   bg-white dark:bg-[#1a1a1a] 
                   rounded-br-[24px] rounded-bl-[20px] rounded-tr-[24px]
                   transition-all duration-500 ease-in-out
+                  ${['z-10', 'z-20', 'z-30', 'z-40'][index] ?? 'z-10'}
                   hover:z-50 hover:-translate-y-8 hover:-translate-x-4 hover:rotate-0
                   group shadow-2xl overflow-visible
                   ${index % 2 === 0 ? 'lg:rotate-[-3deg]' : 'lg:rotate-[3deg]'}
                   flex flex-col
                 `}
-                style={{
-                  zIndex: index + 1,
-                }}
               >
                 {/* Folder Tab */}
                 <div className="absolute top-0 left-0 -translate-y-[20px] w-1/2 h-7 bg-white dark:bg-[#1a1a1a] rounded-t-[14px] flex items-center px-4">
@@ -91,7 +89,7 @@ export default function TealSection() {
                   >
                     {card.title}
                   </h3>
-                  <p className="mt-2 text-gray-500 dark:text-gray-400 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                  <p className="mt-2 text-gray-500 dark:text-gray-400 text-sm font-medium opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-300">
                     {t('algorithm_card.read_more')} &rarr;
                   </p>
                 </div>
@@ -120,7 +118,7 @@ export default function TealSection() {
 
                   <Image
                     src={card.illustration}
-                    alt={`Visual representation of ${card.title}`}
+                    alt={card.title}
                     width={card.width}
                     height={card.height}
                     priority

@@ -27,7 +27,7 @@ function generateId(): string {
 export function useAnalytics(algorithmId?: string, tab?: string, courseId?: string) {
   const { status } = useSession();
   const isAuth = status === 'authenticated';
-  const { updateAlgorithmProgress } = useAlgorithmStore();
+  const updateAlgorithmProgress = useAlgorithmStore((s) => s.updateAlgorithmProgress);
 
   const sessionId = useRef(generateId());
   const lastEventTime = useRef(Date.now());
@@ -36,9 +36,10 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
   const eventBuffer = useRef<LearningEvent[]>([]);
   const progressBuffer = useRef<Partial<AlgorithmProgress>>({});
 
-  // Timers
+  // Timers & mount status
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   // --- EVENTS FLUSH ---
   const flushEvents = useCallback(() => {
@@ -88,8 +89,25 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
   }, [flushProgress]);
 
   // --- SYNCHRONOUS FLUSH FOR UNLOAD/VISIBILITY ---
+  const clearScheduledTimers = useCallback(() => {
+    if (flushTimer.current) {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
+    if (progressFlushTimer.current) {
+      clearTimeout(progressFlushTimer.current);
+      progressFlushTimer.current = null;
+    }
+  }, []);
+
   const syncFlushAll = useCallback(() => {
+    clearScheduledTimers();
     if (!isAuth) return;
+
+    if (flushTimer.current) {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
 
     if (eventBuffer.current.length > 0) {
       try {
@@ -130,7 +148,7 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
         progressBuffer.current = {};
       }
     }
-  }, [isAuth, algorithmId]);
+  }, [isAuth, algorithmId, clearScheduledTimers]);
 
   const summarizeProgressSnapshot = useCallback((progress: AlgorithmProgress | undefined) => {
     if (!progress) return undefined;
@@ -187,10 +205,14 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
             : 'light',
         device:
           typeof navigator !== 'undefined' ? getCoarseUserAgent(navigator.userAgent) : undefined,
-        audioEnabled:
-          typeof window !== 'undefined'
-            ? localStorage.getItem('algorythmics-muted') !== 'true'
-            : undefined,
+        audioEnabled: (() => {
+          if (typeof window === 'undefined') return undefined;
+          try {
+            return localStorage.getItem('algorythmics-muted') !== 'true';
+          } catch {
+            return undefined;
+          }
+        })(),
       };
 
       // Cap durationMs at 5 minutes to avoid idle gaps inflating time stats
@@ -208,7 +230,11 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
       lastEventTime.current = now;
       eventBuffer.current.push(event);
 
-      scheduleEventFlush();
+      if (!isMountedRef.current) {
+        syncFlushAll();
+      } else {
+        scheduleEventFlush();
+      }
     },
     [
       algorithmId,
@@ -216,6 +242,7 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
       tab,
       isAuth,
       scheduleEventFlush,
+      syncFlushAll,
       summarizeProgressSnapshot,
       getCoarseUserAgent,
     ],
@@ -236,13 +263,30 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
       // Buffer the backend update
       progressBuffer.current = { ...progressBuffer.current, ...updates };
 
-      if (syncNow) {
+      if (!isMountedRef.current) {
+        if (progressFlushTimer.current) {
+          clearTimeout(progressFlushTimer.current);
+          progressFlushTimer.current = null;
+        }
+        syncFlushAll();
+      } else if (syncNow) {
+        if (progressFlushTimer.current) {
+          clearTimeout(progressFlushTimer.current);
+          progressFlushTimer.current = null;
+        }
         flushProgress();
       } else {
         scheduleProgressFlush();
       }
     },
-    [algorithmId, isAuth, updateAlgorithmProgress, scheduleProgressFlush, flushProgress],
+    [
+      algorithmId,
+      isAuth,
+      updateAlgorithmProgress,
+      scheduleProgressFlush,
+      flushProgress,
+      syncFlushAll,
+    ],
   );
 
   // Tab Lifecycle (mount/unmount)
@@ -267,6 +311,8 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
 
   // Page visibility & unload handlers - best practice for mobile & modern browsers
   useEffect(() => {
+    isMountedRef.current = true;
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         syncFlushAll();
@@ -281,8 +327,10 @@ export function useAnalytics(algorithmId?: string, tab?: string, courseId?: stri
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      isMountedRef.current = false;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      syncFlushAll();
     };
   }, [syncFlushAll]);
 

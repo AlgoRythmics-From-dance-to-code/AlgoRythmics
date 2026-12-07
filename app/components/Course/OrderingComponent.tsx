@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Reorder } from 'framer-motion';
-import { GripVertical } from 'lucide-react';
+import { Reorder, useDragControls } from 'framer-motion';
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
 import { useAlgorithmStore } from '../../store/useAlgorithmStore';
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { CoursePhase } from '../../../lib/courses/courseCatalog';
@@ -22,6 +22,104 @@ interface OrderingComponentProps {
   onMistake?: () => void;
 }
 
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function shuffleNonSolved<T extends { text: string }>(items: T[]): T[] {
+  if (items.length <= 1) return [...items];
+  const hasDistinctTexts = new Set(items.map((i) => i.text.trim())).size > 1;
+  if (!hasDistinctTexts) return shuffleArray(items);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidate = shuffleArray(items);
+    const sameAsOriginal = candidate.every((it, idx) => it.text.trim() === items[idx].text.trim());
+    if (!sameAsOriginal) return candidate;
+  }
+  return shuffleArray(items);
+}
+
+interface OrderRowProps {
+  item: { id: string; text: string; originalIndex: number };
+  idx: number;
+  total: number;
+  isItemCorrect: boolean;
+  showFeedback: boolean;
+  disabled: boolean;
+  onMove: (fromIdx: number, toIdx: number) => void;
+}
+
+function OrderRow({
+  item,
+  idx,
+  total,
+  isItemCorrect,
+  showFeedback,
+  disabled,
+  onMove,
+}: OrderRowProps) {
+  const dragControls = useDragControls();
+  return (
+    <Reorder.Item
+      data-mascot-anchor={`order-item-${idx}`}
+      value={item}
+      dragListener={false}
+      dragControls={dragControls}
+      className={`flex items-center gap-3 sm:gap-4 p-4 sm:p-5 rounded-2xl border-2 transition-all ${
+        showFeedback
+          ? isItemCorrect
+            ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
+            : 'border-rose-500/50 bg-rose-50/50 dark:bg-rose-950/20'
+          : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 hover:border-[#269984]/40 shadow-sm hover:shadow-md'
+      }`}
+    >
+      <div className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-white/10 flex items-center justify-center font-bold text-xs text-gray-500 dark:text-gray-400 shrink-0">
+        {idx + 1}
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onPointerDown={(e) => {
+          if (!disabled) dragControls.start(e);
+        }}
+        aria-label="Drag handle"
+        className="touch-none text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing disabled:opacity-40 disabled:cursor-default shrink-0"
+      >
+        <GripVertical className="w-5 h-5" />
+      </button>
+      <span className="font-bold text-sm sm:text-base text-gray-800 dark:text-gray-100 flex-1">
+        {item.text}
+      </span>
+      {!disabled && (
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            disabled={idx === 0}
+            onClick={() => onMove(idx, idx - 1)}
+            aria-label="Move up"
+            className="p-1.5 rounded-lg border border-gray-200 dark:border-white/10 text-gray-500 hover:text-[#269984] hover:border-[#269984]/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={idx === total - 1}
+            onClick={() => onMove(idx, idx + 1)}
+            aria-label="Move down"
+            className="p-1.5 rounded-lg border border-gray-200 dark:border-white/10 text-gray-500 hover:text-[#269984] hover:border-[#269984]/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          >
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </Reorder.Item>
+  );
+}
+
 export default function OrderingComponent({ phase, courseId, onMistake }: OrderingComponentProps) {
   const { t } = useLocale();
   const { markCoursePhaseComplete, setCoursePhaseResult, setCoursePhasePoints, syncProgress } =
@@ -32,15 +130,26 @@ export default function OrderingComponent({ phase, courseId, onMistake }: Orderi
 
   const { trackEvent } = useAnalytics(undefined, 'order', courseId);
 
-  const initialItems =
-    phase.ordering?.map((o, i) => ({
-      id: `O-${i}`,
-      text: String(o.text || '').replace(/\s*\|\s*/g, ' '),
-      originalIndex: i,
-    })) || [];
+  const initialItems = React.useMemo(
+    () =>
+      phase.ordering?.map((o, i) => ({
+        id: `O-${i}`,
+        text: String(o.text || '').replace(/\s*(?<!\|)\|(?!\|)\s*/g, ' '),
+        originalIndex: i,
+      })) || [],
+    [phase.ordering],
+  );
 
-  // Shuffle for the challenge
-  const [items, setItems] = useState(() => [...initialItems].sort(() => Math.random() - 0.5));
+  const isDoneRef = React.useRef(isDone);
+  isDoneRef.current = isDone;
+
+  // Shuffle deterministically after mount (show solved order when reviewing completed phase)
+  const [items, setItems] = useState(initialItems);
+  React.useEffect(() => {
+    setItems(isDoneRef.current ? initialItems : shuffleNonSolved(initialItems));
+    setShowFeedback(false);
+    setEvaluation(null);
+  }, [phase.phaseId, initialItems]);
 
   const [showFeedback, setShowFeedback] = useState(false);
   const [confidence, setConfidence] = useState<ConfidenceLevel>('high');
@@ -61,26 +170,42 @@ export default function OrderingComponent({ phase, courseId, onMistake }: Orderi
       }),
       [items, confidence, evaluation, isDone],
     ),
+    !!isDone,
   );
 
   const { setCourseConfidenceRating } = useAlgorithmStore();
 
   const checkOrder = () => {
-    // Correct if current text order matches initial order (which was 0, 1, 2...)
-    const correctCount = items.filter((item, idx) => item.originalIndex === idx).length;
+    if (isDone || showFeedback || evaluation) return;
     const totalCount = items.length;
-    const matchesOriginal = correctCount === totalCount;
+    if (totalCount === 0) return;
+
+    const isConfidenceEnabled = phase.askConfidence !== false;
+    const effectiveConfidence: ConfidenceLevel = isConfidenceEnabled ? confidence : 'medium';
+
+    // Compare step text so duplicate step labels remain valid in either matching position
+    const correctCount = items.filter(
+      (item, idx) => item.text.trim() === (initialItems[idx]?.text ?? '').trim(),
+    ).length;
+    const matchesOriginal = totalCount > 0 && correctCount === totalCount;
 
     if (!matchesOriginal) onMistake?.();
 
     const maxPoints = phase.maxPoints ?? 10;
-    const evalResult = evaluateConfidence({
+    const rawEvalResult = evaluateConfidence({
       isCorrect: matchesOriginal,
-      confidence,
+      confidence: effectiveConfidence,
       basePoints: maxPoints,
       hintCopy: phase.hintCopy,
       summary: phase.summary,
     });
+    const evalResult: ConfidenceEvaluationResult = isConfidenceEnabled
+      ? rawEvalResult
+      : {
+          ...rawEvalResult,
+          bonusPoints: 0,
+          scoreMultiplier: 1.0,
+        };
     setEvaluation(evalResult);
 
     trackEvent('ordering_checked', {
@@ -88,7 +213,7 @@ export default function OrderingComponent({ phase, courseId, onMistake }: Orderi
       allCorrect: matchesOriginal,
       correctCount,
       totalCount,
-      confidence,
+      confidence: isConfidenceEnabled ? effectiveConfidence : undefined,
       currentOrder: items.map((item) => item.text),
     });
 
@@ -110,7 +235,9 @@ export default function OrderingComponent({ phase, courseId, onMistake }: Orderi
 
     setShowFeedback(true);
     setCoursePhaseResult(courseId, phase.phaseId, matchesOriginal ? 'success' : 'fail');
-    setCourseConfidenceRating(courseId, phase.phaseId, confidence);
+    if (isConfidenceEnabled) {
+      setCourseConfidenceRating(courseId, phase.phaseId, effectiveConfidence);
+    }
 
     if (matchesOriginal || !evalResult.canRetry) {
       markCoursePhaseComplete(courseId, phase.phaseId);
@@ -144,28 +271,29 @@ export default function OrderingComponent({ phase, courseId, onMistake }: Orderi
           }}
           className="space-y-3"
         >
-          {items.map((item, idx) => (
-            <Reorder.Item
-              key={item.id}
-              data-mascot-anchor={`order-item-${idx}`}
-              value={item}
-              className={`flex items-center gap-4 p-4 sm:p-5 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition-all ${
-                showFeedback
-                  ? evaluation?.category === 'mastery' || evaluation?.category === 'lucky'
-                    ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
-                    : 'border-rose-500/50 bg-rose-50/50 dark:bg-rose-950/20'
-                  : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 hover:border-[#269984]/40 shadow-sm hover:shadow-md'
-              }`}
-            >
-              <div className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-white/10 flex items-center justify-center font-bold text-xs text-gray-500 dark:text-gray-400 shrink-0">
-                {idx + 1}
-              </div>
-              <GripVertical className="w-5 h-5 text-gray-400 shrink-0" />
-              <span className="font-bold text-sm sm:text-base text-gray-800 dark:text-gray-100 flex-1">
-                {item.text}
-              </span>
-            </Reorder.Item>
-          ))}
+          {items.map((item, idx) => {
+            const isItemCorrect = item.text.trim() === (initialItems[idx]?.text ?? '').trim();
+            return (
+              <OrderRow
+                key={item.id}
+                item={item}
+                idx={idx}
+                total={items.length}
+                isItemCorrect={isItemCorrect}
+                showFeedback={showFeedback}
+                disabled={!!isDone || showFeedback || !!evaluation}
+                onMove={(fromIdx, toIdx) => {
+                  if (isDone || showFeedback || evaluation) return;
+                  if (toIdx < 0 || toIdx >= items.length) return;
+                  const next = [...items];
+                  const [moved] = next.splice(fromIdx, 1);
+                  next.splice(toIdx, 0, moved);
+                  setItems(next);
+                  trackEvent('ordering_reorder', { currentOrder: next.map((i) => i.text) });
+                }}
+              />
+            );
+          })}
         </Reorder.Group>
       </div>
 

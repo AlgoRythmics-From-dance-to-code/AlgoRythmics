@@ -3,6 +3,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Clock, Sun, Moon, Sunrise, Sparkles } from 'lucide-react';
+import { useLocale } from '../../../i18n/LocaleProvider';
 
 export interface HeatmapDayData {
   day: string;
@@ -26,11 +27,25 @@ const SLOT_ICONS: Record<string, React.ReactNode> = {
 };
 
 export default function HourlyActivityHeatmap({ data }: HourlyActivityHeatmapProps) {
+  const { t } = useLocale();
   if (!data || data.length === 0) {
     return null;
   }
 
   const slots = data[0].slots;
+  let peakDay = '';
+  let peakSlotLabel = '';
+  let peakCount = 0;
+
+  data.forEach((dayItem) => {
+    dayItem.slots.forEach((slot) => {
+      if (slot.sessionCount > peakCount) {
+        peakCount = slot.sessionCount;
+        peakDay = dayItem.day;
+        peakSlotLabel = slot.slotLabel;
+      }
+    });
+  });
 
   return (
     <motion.div
@@ -46,21 +61,21 @@ export default function HourlyActivityHeatmap({ data }: HourlyActivityHeatmapPro
           </div>
           <div>
             <h3 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white font-montserrat">
-              Heti Tanulási Idősáv Hőtérkép
+              {t('admin_stats.heatmap_title')}
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Mely napokon és idősávokban a legaktívabbak a diákok a felületen
+              {t('admin_stats.heatmap_subtitle')}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs font-bold text-gray-400">
-          <span>Alacsony</span>
+          <span>{t('admin_stats.heatmap_low')}</span>
           <div className="flex gap-1">
             <span className="w-3.5 h-3.5 rounded-md bg-teal-500/20 border border-teal-500/30" />
             <span className="w-3.5 h-3.5 rounded-md bg-teal-500/50 border border-teal-500/60" />
             <span className="w-3.5 h-3.5 rounded-md bg-teal-500 border border-teal-400" />
           </div>
-          <span>Magas</span>
+          <span>{t('admin_stats.heatmap_high')}</span>
         </div>
       </div>
 
@@ -69,7 +84,9 @@ export default function HourlyActivityHeatmap({ data }: HourlyActivityHeatmapPro
         <div className="min-w-[540px] space-y-2">
           {/* Header Row (Slots) */}
           <div className="grid grid-cols-5 gap-2 text-center text-xs font-bold text-gray-400 pb-1">
-            <div className="text-left font-black text-gray-500 pl-2">Napok</div>
+            <div className="text-left font-black text-gray-500 pl-2">
+              {t('admin_stats.heatmap_days_col')}
+            </div>
             {slots.map((s) => (
               <div key={s.slotId} className="flex items-center justify-center gap-1.5 line-clamp-1">
                 {SLOT_ICONS[s.slotId]}
@@ -99,10 +116,17 @@ export default function HourlyActivityHeatmap({ data }: HourlyActivityHeatmapPro
                   <div
                     key={slot.slotId}
                     className={`p-3 rounded-2xl border border-teal-500/20 flex flex-col items-center justify-center text-xs transition-all hover:scale-[1.03] cursor-pointer ${bgStyle}`}
-                    title={`${dayData.day} - ${slot.slotLabel}: ${slot.sessionCount} munkamenet (${slot.intensity}% intenzitás)`}
+                    title={t('admin_stats.heatmap_sessions_title', {
+                      day: dayData.day,
+                      slot: slot.slotLabel,
+                      count: slot.sessionCount,
+                      intensity: slot.intensity,
+                    })}
                   >
                     <span className="text-sm font-black">{slot.sessionCount}</span>
-                    <span className="text-[10px] opacity-80">menet</span>
+                    <span className="text-[10px] opacity-80">
+                      {t('admin_stats.heatmap_session_unit')}
+                    </span>
                   </div>
                 );
               })}
@@ -114,8 +138,13 @@ export default function HourlyActivityHeatmap({ data }: HourlyActivityHeatmapPro
       <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2.5 font-semibold">
         <Sparkles className="w-5 h-5 shrink-0 text-amber-500" />
         <span>
-          Csúcsidőszak: Hétköznap késő délután (16:00 - 20:00) és vasárnap este tapasztalható a
-          legnagyobb feladatmegoldási és szinkron multiplayer aktivitás.
+          {peakCount > 0
+            ? t('admin_stats.heatmap_peak_some', {
+                day: peakDay,
+                slot: peakSlotLabel,
+                count: peakCount,
+              })
+            : t('admin_stats.heatmap_peak_none')}
         </span>
       </div>
     </motion.div>

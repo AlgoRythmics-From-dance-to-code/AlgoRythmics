@@ -58,6 +58,26 @@ export function generateHeapSortSteps(initialValues: number[]): SortStep[] {
 
     if (l < n) {
       comparisons++;
+      result.push({
+        array: [...arr],
+        activeIndices: [largest, l],
+        swapping: false,
+        sortedIndices: [...sorted],
+        description: `Comparing parent/largest (${arr[largest].val}) with left child (${arr[l].val})`,
+        comparisons,
+        swapCount,
+        pass: 0,
+        highlightLine: 8,
+        variables: {
+          i,
+          largest,
+          l,
+          'arr[largest]': arr[largest].val,
+          'arr[l]': arr[l].val,
+          comparisons,
+          swaps: swapCount,
+        },
+      });
       if (arr[l].val > arr[largest].val) {
         largest = l;
       }
@@ -65,6 +85,26 @@ export function generateHeapSortSteps(initialValues: number[]): SortStep[] {
 
     if (r < n) {
       comparisons++;
+      result.push({
+        array: [...arr],
+        activeIndices: [largest, r],
+        swapping: false,
+        sortedIndices: [...sorted],
+        description: `Comparing current largest (${arr[largest].val}) with right child (${arr[r].val})`,
+        comparisons,
+        swapCount,
+        pass: 0,
+        highlightLine: 9,
+        variables: {
+          i,
+          largest,
+          r,
+          'arr[largest]': arr[largest].val,
+          'arr[r]': arr[r].val,
+          comparisons,
+          swaps: swapCount,
+        },
+      });
       if (arr[r].val > arr[largest].val) {
         largest = r;
       }

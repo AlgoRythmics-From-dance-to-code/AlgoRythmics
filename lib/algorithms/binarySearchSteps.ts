@@ -166,6 +166,7 @@ export function generateBinarySearchSteps(initialValues: number[], target?: numb
       activeIndices: [],
       swapping: false,
       sortedIndices: [],
+      discardedIndices: arr.map((_, i) => i),
       description: `Target ${searchTarget} NOT found in the array.`,
       comparisons,
       swapCount: 0,
