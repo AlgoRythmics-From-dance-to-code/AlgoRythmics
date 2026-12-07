@@ -11,8 +11,23 @@ import { getT } from '../../../../lib/i18n-server';
 export async function GET(req: Request) {
   let baseUrl: string = APP_CONFIG.BASE_URL;
   try {
+    const allowedOrigins = new Set<string>();
+    for (const candidate of [
+      APP_CONFIG.BASE_URL,
+      process.env.NEXT_PUBLIC_APP_URL,
+      process.env.AUTH_URL,
+      process.env.NEXTAUTH_URL,
+      process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+    ]) {
+      if (!candidate) continue;
+      try {
+        allowedOrigins.add(new URL(candidate).origin);
+      } catch {
+        // Ignore invalid env URL
+      }
+    }
     const reqOrigin = new URL(req.url).origin;
-    if (reqOrigin && reqOrigin !== 'null') {
+    if (reqOrigin && reqOrigin !== 'null' && allowedOrigins.has(reqOrigin)) {
       baseUrl = reqOrigin;
     }
   } catch {

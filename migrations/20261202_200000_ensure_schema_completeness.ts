@@ -53,14 +53,13 @@ export async function up({ db, payload: _payload, req: _req }: MigrateUpArgs): P
 }
 
 export async function down({ db, payload: _payload, req: _req }: MigrateDownArgs): Promise<void> {
+  // Note: This is an idempotent schema-completeness migration.
+  // - `search_analytics` and `enum_search_analytics_language` may pre-exist from earlier migrations,
+  //   so they are intentionally preserved on rollback to avoid destructive data loss.
+  // - PostgreSQL enum additions (`ALTER TYPE ... ADD VALUE`) are intentionally irreversible.
+  // - `learning_events.algorithm_id` / `tab` nullability is preserved to avoid failing on rows
+  //   already recorded with NULL values.
   await db.execute(sql`
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_search_analytics_fk";
-  DROP INDEX IF EXISTS "payload_locked_documents_rels_search_analytics_id_idx";
-  ALTER TABLE "payload_locked_documents_rels" DROP COLUMN IF EXISTS "search_analytics_id";
-
-  DROP TABLE IF EXISTS "search_analytics" CASCADE;
-  DROP TYPE IF EXISTS "public"."enum_search_analytics_language";
-
   DROP INDEX IF EXISTS "learning_events_course_id_idx";
   ALTER TABLE "learning_events" DROP COLUMN IF EXISTS "course_id";
   `);

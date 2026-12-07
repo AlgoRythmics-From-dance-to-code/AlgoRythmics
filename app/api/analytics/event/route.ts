@@ -93,6 +93,7 @@ export async function POST(req: Request) {
             learningStats: {
               ...stats,
               totalTimeSpentMs: ((stats.totalTimeSpentMs as number) || 0) + totalDurationMs,
+              lastActiveDate: new Date().toISOString(),
             },
           },
         });

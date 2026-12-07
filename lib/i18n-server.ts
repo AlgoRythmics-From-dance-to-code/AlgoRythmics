@@ -62,7 +62,10 @@ export async function getServerLocale(): Promise<Locale> {
           const q = qParam ? parseFloat(qParam.trim().slice(2)) : 1;
           return { base, q: Number.isFinite(q) ? q : 0 };
         })
-        .filter((entry) => entry.base === 'en' || entry.base === 'hu' || entry.base === 'ro')
+        .filter(
+          (entry) =>
+            entry.q > 0 && (entry.base === 'en' || entry.base === 'hu' || entry.base === 'ro'),
+        )
         .sort((a, b) => b.q - a.q);
 
       if (parsed.length > 0) {

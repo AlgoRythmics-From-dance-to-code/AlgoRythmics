@@ -100,7 +100,8 @@ export async function getOpenRouterConfig(): Promise<OpenRouterConfig> {
       model: envModel,
       apiKey: envApiKey,
       isConfigured: Boolean(envApiKey),
-      mascotEnabled: true,
+      // Fail closed for mascot requests when DB settings cannot be verified
+      mascotEnabled: false,
       mascotMaxMessagesPerDay: 30,
       mascotMaxMessagesPerPhase: 5,
       mascotCooldownSeconds: 8,

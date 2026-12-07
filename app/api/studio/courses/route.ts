@@ -184,9 +184,13 @@ export async function POST(req: Request) {
     // Generate unique slug and localized title if collision occurs
     const existing = await payload.find({
       collection: 'courses',
-      limit: 200,
+      pagination: false,
       depth: 0,
       locale: 'all' as 'hu',
+      select: {
+        slug: true,
+        title: true,
+      },
     });
 
     const existingDocs = existing.docs as unknown as CourseDoc[];
