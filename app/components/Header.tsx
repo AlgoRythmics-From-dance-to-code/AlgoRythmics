@@ -138,6 +138,12 @@ export default function Header() {
                 active={pathname?.startsWith(ROUTES.COURSES) ?? false}
                 prefetch={true}
               />
+              <NavLink
+                href={ROUTES.COOP}
+                label={t('nav.coop')}
+                active={pathname?.startsWith(ROUTES.COOP) ?? false}
+                prefetch={true}
+              />
             </>
           ) : (
             <NavLink
@@ -466,6 +472,13 @@ export default function Header() {
                   onClick={() => setMenuOpen(false)}
                 >
                   {t('nav.courses')}
+                </Link>
+                <Link
+                  href={ROUTES.COOP}
+                  className={`font-montserrat text-xl ${pathname?.startsWith(ROUTES.COOP) ? 'text-white font-bold' : 'text-white/80 transition-colors'}`}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {t('nav.coop')}
                 </Link>
               </div>
             ) : (

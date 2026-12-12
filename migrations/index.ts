@@ -16,6 +16,7 @@ import * as migration_20260816_085958 from './20260816_085958';
 import * as migration_20261031_210053 from './20261031_210053';
 import * as migration_20261201_193000_add_ai_settings_mascot_fields from './20261201_193000_add_ai_settings_mascot_fields';
 import * as migration_20261202_200000_ensure_schema_completeness from './20261202_200000_ensure_schema_completeness';
+import * as migration_20261212_220000_add_coop_rooms from './20261212_220000_add_coop_rooms';
 
 export const migrations = [
   {
@@ -107,5 +108,10 @@ export const migrations = [
     up: migration_20261202_200000_ensure_schema_completeness.up,
     down: migration_20261202_200000_ensure_schema_completeness.down,
     name: '20261202_200000_ensure_schema_completeness',
+  },
+  {
+    up: migration_20261212_220000_add_coop_rooms.up,
+    down: migration_20261212_220000_add_coop_rooms.down,
+    name: '20261212_220000_add_coop_rooms',
   },
 ];
