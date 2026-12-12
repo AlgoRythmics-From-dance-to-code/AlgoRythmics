@@ -16,8 +16,9 @@ import { useGlobalAnalytics } from '../hooks/useGlobalAnalytics';
 export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
 
+  const isAuthLoading = status === 'loading';
   const isAuthenticated = !!session;
   const user = session?.user as
     | {
@@ -150,7 +151,7 @@ export default function Header() {
 
         {/* Right actions (Desktop) */}
         <div className="hidden md:flex items-center gap-4 lg:gap-6">
-          {!isAuthenticated && (
+          {!isAuthLoading && !isAuthenticated && (
             <>
               <button
                 onClick={() => router.push(ROUTES.REGISTER)}
@@ -243,6 +244,9 @@ export default function Header() {
           </div>
 
           {/* Profile Dropdown (Far Right) */}
+          {isAuthLoading && (
+            <div className="w-10 h-10 rounded-full bg-white/15 animate-pulse" aria-hidden="true" />
+          )}
           {isAuthenticated && (
             <div className="relative" ref={profileDropdownRef}>
               <button
@@ -530,7 +534,11 @@ export default function Header() {
               </div>
             </div>
 
-            {!isAuthenticated ? (
+            {isAuthLoading ? (
+              <div className="mt-4 pt-6 border-t border-white/10" aria-hidden="true">
+                <div className="h-11 w-full rounded-xl bg-white/15 animate-pulse" />
+              </div>
+            ) : !isAuthenticated ? (
               <div className="grid grid-cols-2 gap-4 mt-4 pt-6 border-t border-white/10">
                 <Link
                   href={ROUTES.REGISTER}
