@@ -14,15 +14,12 @@ import UserProgressSync from '../components/Learning/UserProgressSync';
 import PWAInstallPrompt from '../components/PWAInstallPrompt';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar';
 import HtmlLangSync from '../components/HtmlLangSync';
-import { auth } from '../../auth';
 import { cookies } from 'next/headers';
 import en from '../../locales/en.json';
-import hu from '../../locales/hu.json';
 import ro from '../../locales/ro.json';
 
-const serverDictionaries: Record<Locale, Record<string, unknown>> = {
+const serverDictionaries: Partial<Record<Locale, Record<string, unknown>>> = {
   en: en as Record<string, unknown>,
-  hu: hu as Record<string, unknown>,
   ro: ro as Record<string, unknown>,
 };
 
@@ -83,11 +80,12 @@ export const viewport = {
 };
 
 export default async function FrontendLayout({ children }: { children: React.ReactNode }) {
-  const [session, cookieStore] = await Promise.all([auth(), cookies()]);
+  const cookieStore = await cookies();
   const rawLocale = cookieStore.get('locale')?.value;
   const locale: Locale =
     rawLocale === 'en' || rawLocale === 'hu' || rawLocale === 'ro' ? rawLocale : 'hu';
-  const initialDictionary = serverDictionaries[locale] || serverDictionaries.hu;
+  // LocaleProvider statically bundles hu.json on the client, so avoid duplicating it in the RSC payload
+  const initialDictionary = locale === 'hu' ? undefined : serverDictionaries[locale];
   const clarityProjectId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
 
   return (
@@ -124,7 +122,7 @@ export default async function FrontendLayout({ children }: { children: React.Rea
             }}
           />
         )}
-        <NextAuthProvider session={session}>
+        <NextAuthProvider>
           <ThemeProviderClient>
             <LocaleProvider initialLocale={locale} initialDictionary={initialDictionary}>
               <HtmlLangSync />
