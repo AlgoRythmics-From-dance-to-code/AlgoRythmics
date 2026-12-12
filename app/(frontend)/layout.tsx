@@ -15,6 +15,7 @@ import PWAInstallPrompt from '../components/PWAInstallPrompt';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar';
 import HtmlLangSync from '../components/HtmlLangSync';
 import { cookies } from 'next/headers';
+import { getLightSession } from '../../lib/auth-session-light';
 import en from '../../locales/en.json';
 import ro from '../../locales/ro.json';
 
@@ -81,6 +82,7 @@ export const viewport = {
 
 export default async function FrontendLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
+  const session = await getLightSession(cookieStore);
   const rawLocale = cookieStore.get('locale')?.value;
   const locale: Locale =
     rawLocale === 'en' || rawLocale === 'hu' || rawLocale === 'ro' ? rawLocale : 'hu';
@@ -122,7 +124,7 @@ export default async function FrontendLayout({ children }: { children: React.Rea
             }}
           />
         )}
-        <NextAuthProvider>
+        <NextAuthProvider session={session}>
           <ThemeProviderClient>
             <LocaleProvider initialLocale={locale} initialDictionary={initialDictionary}>
               <HtmlLangSync />
