@@ -2,11 +2,34 @@ import { getPayloadInstance } from '../../../../lib/payload';
 import { NextResponse } from 'next/server';
 import logger from '../../../../lib/logger';
 import { getT } from '../../../../lib/i18n-server';
+import { verifyBotProtection } from '../../../../lib/security/botProtection';
 
 export async function POST(req: Request) {
   const t = await getT();
   try {
-    const { email } = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
+
+    const botCheck = await verifyBotProtection(req, body, {
+      bucket: 'auth-forgot-password',
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+      minFillMs: 1000,
+    });
+    if (!botCheck.ok) {
+      if (botCheck.silentSuccess) {
+        return NextResponse.json({
+          title: t('login.forgot_password_success_title'),
+          message: t('login.forgot_password_success_desc'),
+        });
+      }
+      const errMsg =
+        botCheck.reason === 'rate_limited'
+          ? t('contact.errors.rate_limited') || 'Túl sok próbálkozás. Kérjük, próbáld újra később.'
+          : t('toasts.unexpected_error');
+      return NextResponse.json({ error: errMsg }, { status: botCheck.status || 400 });
+    }
+
+    const email = body.email;
 
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
     if (!normalizedEmail) {

@@ -29,7 +29,8 @@ export default function middleware(request: NextRequest) {
     pathname.startsWith(ROUTES.ADMIN_STATISTICS) ||
     pathname.startsWith(ROUTES.STUDIO) ||
     pathname.startsWith(ROUTES.BIG_O) ||
-    pathname.startsWith(ROUTES.LEADERBOARD);
+    pathname.startsWith(ROUTES.LEADERBOARD) ||
+    pathname.startsWith(ROUTES.COOP);
 
   // 3. Bypass static files and API immediately
   if (isApiOrStatic) {

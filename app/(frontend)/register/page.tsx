@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useLocale } from '../../i18n/LocaleProvider';
 import LoadingOverlay from '../../components/LoadingOverlay';
+import TurnstileWidget, { isTurnstileEnabled } from '../../components/TurnstileWidget';
 
 /**
  * Helper to clear non-HttpOnly authentication related cookies manually.
@@ -41,6 +42,9 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
+  const [website, setWebsite] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const formStartedAtRef = useRef<number>(Date.now());
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
@@ -73,7 +77,15 @@ export default function RegisterPage() {
     setErrors({});
 
     try {
-      await axios.post('/api/auth/register', { email, password, firstName, lastName });
+      await axios.post('/api/auth/register', {
+        email,
+        password,
+        firstName,
+        lastName,
+        website,
+        formStartedAt: formStartedAtRef.current,
+        turnstileToken: turnstileToken || undefined,
+      });
       setIsSuccess(true);
       toast.success(t('toasts.register_success'), {
         description: t('toasts.register_success_desc'),
@@ -332,11 +344,31 @@ export default function RegisterPage() {
                     )}
                   </div>
 
+                  {/* Honeypot field — hidden from humans, catches automated bots */}
+                  <div className="hidden" aria-hidden="true">
+                    <label htmlFor="register-website">Website</label>
+                    <input
+                      id="register-website"
+                      name="website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                    />
+                  </div>
+
+                  {/* Cloudflare Turnstile (renders automatically when NEXT_PUBLIC_TURNSTILE_SITE_KEY is set) */}
+                  <TurnstileWidget
+                    onVerify={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken('')}
+                  />
+
                   {/* Register button */}
                   <button
                     className="w-full font-montserrat font-bold text-white h-11 sm:h-12 rounded-lg text-base sm:text-lg hover:opacity-90 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ backgroundColor: '#269984', border: 'none' }}
-                    disabled={isLoading}
+                    disabled={isLoading || (isTurnstileEnabled && !turnstileToken)}
                   >
                     {isLoading ? t('register.registering') : t('register.register_btn')}
                   </button>

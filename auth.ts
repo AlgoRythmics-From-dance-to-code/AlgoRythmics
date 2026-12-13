@@ -159,6 +159,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
   pages: {
     signIn: ROUTES.LOGIN,
+    error: ROUTES.LOGIN,
   },
   callbacks: {
     async signIn({ user, account, profile }) {
