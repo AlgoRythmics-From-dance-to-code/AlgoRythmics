@@ -4,10 +4,7 @@ import { getRoomByCode, updateRoomOptimistic } from '../../../../../lib/coop/db'
 import { buildClientRoomResponse } from '../../../../../lib/coop/engines';
 import { isCapsuleTimedOut } from '../../../../../lib/coop/engines/capsule';
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ code: string }> },
-) {
+export async function GET(req: NextRequest, context: { params: Promise<{ code: string }> }) {
   try {
     const user = await requireCoopUser();
     if (!user) {

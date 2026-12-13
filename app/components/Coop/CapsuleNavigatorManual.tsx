@@ -260,7 +260,9 @@ export default function CapsuleNavigatorManual({ game }: { game: NavigatorCapsul
                 <div key={`nr-${r}`} className="grid grid-cols-5 gap-1 mb-1 items-center">
                   <span className="text-[10px] font-mono text-gray-400 text-center">{r + 1}</span>
                   {Array.from({ length: 4 }).map((__, c) => {
-                    const isBlocked = blindQueens.blockedCells.some(([br, bc]) => br === r && bc === c);
+                    const isBlocked = blindQueens.blockedCells.some(
+                      ([br, bc]) => br === r && bc === c,
+                    );
                     return (
                       <div
                         key={`nc-${r}-${c}`}

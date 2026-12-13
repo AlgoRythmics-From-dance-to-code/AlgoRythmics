@@ -9,7 +9,6 @@ import type {
 } from './types';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __coopPgPool: Pool | undefined;
 }
 
@@ -41,7 +40,10 @@ export function generateRoomCode(): string {
 }
 
 export function normalizeRoomCode(raw: string): string {
-  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  const cleaned = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
   if (cleaned.length === 4 && !cleaned.includes('-')) {
     return `ALGO-${cleaned}`;
   }
@@ -77,7 +79,13 @@ export async function createRoom(params: {
         `INSERT INTO "coop_rooms" ("code", "game_type", "difficulty", "status", "version", "host_user_id", "state_json")
          VALUES ($1, $2, $3, 'lobby', 1, $4, $5::jsonb)
          RETURNING *`,
-        [code, params.gameType, params.difficulty, params.hostUserId, JSON.stringify(params.stateJson)],
+        [
+          code,
+          params.gameType,
+          params.difficulty,
+          params.hostUserId,
+          JSON.stringify(params.stateJson),
+        ],
       );
       return res.rows[0];
     } catch (err: unknown) {

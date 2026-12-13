@@ -2,15 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  ArrowRight,
-  Crown,
-  Layers,
-  Music2,
-  Plus,
-  ShieldAlert,
-  Users,
-} from 'lucide-react';
+import { ArrowRight, Crown, Layers, Music2, Plus, ShieldAlert, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocale } from '../../i18n/LocaleProvider';
 import {

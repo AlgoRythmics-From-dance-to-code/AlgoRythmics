@@ -10,10 +10,7 @@ import {
   type DanceSortAlgorithm,
 } from '../../../../../../lib/coop/types';
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ code: string }> },
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ code: string }> }) {
   try {
     const user = await requireCoopUser();
     if (!user) {
@@ -98,7 +95,10 @@ export async function POST(
         }
       } else if (action === 'update_options') {
         if (row.host_user_id !== user.id || row.status !== 'lobby') {
-          return NextResponse.json({ error: 'Only host can change options in lobby' }, { status: 403 });
+          return NextResponse.json(
+            { error: 'Only host can change options in lobby' },
+            { status: 403 },
+          );
         }
         if (body.difficulty && ['easy', 'medium', 'hard'].includes(body.difficulty)) {
           nextDifficulty = body.difficulty;

@@ -222,7 +222,9 @@ export default function CoopRoomClient({ code }: { code: string }) {
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
-            <div className="text-xs text-gray-500 font-semibold">{t(`coop.games.${gameKey}.title`)}</div>
+            <div className="text-xs text-gray-500 font-semibold">
+              {t(`coop.games.${gameKey}.title`)}
+            </div>
             <div className="flex items-center gap-2">
               <span className="font-mono font-extrabold text-lg tracking-wider text-[#269984]">
                 {room.code}
@@ -257,9 +259,7 @@ export default function CoopRoomClient({ code }: { code: string }) {
               <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }} />
               {p.name}
               {p.role && (
-                <span className="opacity-70">
-                  ({p.role === 'operator' ? '🔧' : '📖'})
-                </span>
+                <span className="opacity-70">({p.role === 'operator' ? '🔧' : '📖'})</span>
               )}
             </span>
           ))}
@@ -397,7 +397,9 @@ export default function CoopRoomClient({ code }: { code: string }) {
                     disabled={busy}
                     onClick={() => sendJoinUpdate({ action: 'update_options', difficulty: d })}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-                      room.difficulty === d ? 'bg-[#269984] text-white' : 'text-gray-600 dark:text-gray-300'
+                      room.difficulty === d
+                        ? 'bg-[#269984] text-white'
+                        : 'text-gray-600 dark:text-gray-300'
                     }`}
                   >
                     {t(`coop.diff_${d}`)}

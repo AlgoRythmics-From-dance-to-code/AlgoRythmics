@@ -66,7 +66,10 @@ export default function LoginPage() {
 
     const error = searchParams.get('error');
     if (error) {
-      const msg = tRef.current('login.errors.auth_failed');
+      const msg =
+        error === 'AccessDenied'
+          ? tRef.current('login.errors.access_denied') || tRef.current('login.errors.auth_failed')
+          : tRef.current('login.errors.auth_failed');
       setSystemError(msg);
       toast.error(tRef.current('toasts.login_error'), { description: msg });
     }

@@ -46,7 +46,9 @@ export default function DanceSortBoard({
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#269984] mb-1">
             <span>{algoName}</span>
             <span>•</span>
-            <span>{t('coop.dance.progress', { done: game.stepIndex, total: game.totalSteps })}</span>
+            <span>
+              {t('coop.dance.progress', { done: game.stepIndex, total: game.totalSteps })}
+            </span>
           </div>
           <p className="text-lg font-bold text-gray-900 dark:text-white">
             {isMyTurn
@@ -58,7 +60,8 @@ export default function DanceSortBoard({
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <div className="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-white/10 font-semibold flex items-center gap-1.5">
             <Flame className="w-4 h-4 text-amber-500" />
-            {t('coop.streak_label')}: <span className="text-amber-600 dark:text-amber-400">{game.streak}</span>
+            {t('coop.streak_label')}:{' '}
+            <span className="text-amber-600 dark:text-amber-400">{game.streak}</span>
           </div>
           <div className="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-white/10 font-semibold">
             {t('coop.mistakes_label')}: <span className="text-rose-500">{game.mistakes}</span>

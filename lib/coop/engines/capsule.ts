@@ -212,7 +212,11 @@ export function applyCapsuleAction(
   payload: CapsuleActionPayload,
 ): { nextState: CapsuleState; status: CoopRoomStatus; error?: string } {
   if (player.role !== 'operator') {
-    return { nextState: state, status: 'playing', error: 'Only the Operator can interact with modules' };
+    return {
+      nextState: state,
+      status: 'playing',
+      error: 'Only the Operator can interact with modules',
+    };
   }
 
   if (isCapsuleTimedOut(state)) {

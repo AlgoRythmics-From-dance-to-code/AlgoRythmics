@@ -250,10 +250,10 @@ export interface NavigatorCapsuleView {
 
 export type ClientCoopGameView =
   | MergeSortState
-  | Omit<DanceSortState, 'steps'> & {
+  | (Omit<DanceSortState, 'steps'> & {
       totalSteps: number;
       currentPair: [number, number] | null;
-    }
+    })
   | NQueensState
   | OperatorCapsuleView
   | NavigatorCapsuleView;

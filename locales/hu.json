@@ -263,7 +263,8 @@
       "reset_token_invalid": "A visszaállító token érvénytelen vagy lejárt.",
       "social_account_error": "Ez a fiók közösségi bejelentkezést használ (Google/stb.). Kérjük, jelentkezz be a közösségi szolgáltatóddal.",
       "password_too_short": "A jelszónak legalább 6 karakter hosszúnak kell lennie.",
-      "user_already_exists": "Ezzel az email címmel már létezik fiók."
+      "user_already_exists": "Ezzel az email címmel már létezik fiók.",
+      "access_denied": "Ezzel az e-mail címmel már másik bejelentkezési móddal (pl. e-mail/jelszó vagy más szolgáltató) van regisztrált fiókod, vagy a szolgáltató nem erősítette meg az e-mail címedet."
     },
     "forgot_password_title": "Elfelejtett jelszó",
     "forgot_password_subtitle": "Add meg az e-mail címedet, és küldünk egy linket a jelszavad visszaállításához.",
@@ -1002,7 +1003,17 @@
     "protection_text": "Technikai és szervezeti biztonsági intézkedéseket alkalmazunk az adatok jogosulatlan hozzáférés, módosítás vagy megsemmisítés elleni védelme érdekében.",
     "rights_title": "5. Az Ön jogai",
     "rights_text": "Önnek joga van hozzáférni, helyesbíteni vagy törölni személyes adatait. Fiókját bármikor törölheti közvetlenül a 'Profil' menüpontban.",
-    "back_home": "Vissza a kezdőlapra"
+    "back_home": "Vissza a kezdőlapra",
+    "third_party_title": "6. Harmadik fél szolgáltatások és botvédelem",
+    "third_party_text": "A platform biztonságos és megbízható működéséhez az alábbi adatfeldolgozó szolgáltatásokat vesszük igénybe:",
+    "third_party_list": [
+      "Vercel & Neon PostgreSQL: alkalmazás-hosztolás, tartalomkiszolgálás (CDN), tárhely és adatbázis-kezelés.",
+      "Resend: fiókmegerősítő, jelszó-visszaállító és kapcsolatfelvételi e-mailek kézbesítése.",
+      "Google, GitHub és Discord (OAuth): opcionális közösségi bejelentkezés.",
+      "Vercel Analytics, Speed Insights és Microsoft Clarity: anonimizált teljesítmény- és használhatósági elemzés.",
+      "OpenRouter (opcionális AI Mentor): kizárólag a tanuló által beküldött szakmai kérdések megválaszolásához, ha az AI funkció aktív."
+    ],
+    "turnstile_text": "A regisztrációs és jelszó-visszaállító űrlapokat a Cloudflare Turnstile (láthatatlan mód) védi az automatizált botok és visszaélések ellen. A szolgáltatás adatkezelésére a következő dokumentum vonatkozik:"
   },
   "leaderboard": {
     "title": "Közösségi Ranglista",

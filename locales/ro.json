@@ -263,7 +263,8 @@
       "reset_token_invalid": "Token-ul de resetare este invalid sau a expirat.",
       "social_account_error": "Acest cont folosește autentificarea socială (Google/etc.). Te rugăm să te autentifici cu furnizorul tău social.",
       "password_too_short": "Parola trebuie să conțină cel puțin 6 caractere.",
-      "user_already_exists": "Există deja un cont cu această adresă de email."
+      "user_already_exists": "Există deja un cont cu această adresă de email.",
+      "access_denied": "Există deja un cont cu această adresă de email folosind altă metodă de autentificare, sau adresa de email nu este verificată la furnizor."
     },
     "forgot_password_title": "Am uitat parola",
     "forgot_password_subtitle": "Introdu adresa de e-mail și îți vom trimite un link pentru a-ți reseta parola.",
@@ -1002,7 +1003,17 @@
     "protection_text": "Implementăm măsuri de securitate tehnice și organizatorice pentru a proteja datele dumneavoastră împotriva accesului neautorizat, alterării sau distrugerii.",
     "rights_title": "5. Drepturile Dumneavoastră",
     "rights_text": "Aveți dreptul de a accesa, rectifica sau șterge datele dumneavoastră personale. Vă puteți șterge contul oricând direct din secțiunea „Profil”.",
-    "back_home": "Înapoi la Acasă"
+    "back_home": "Înapoi la Acasă",
+    "third_party_title": "6. Servicii terțe și protecție anti-bot",
+    "third_party_text": "Pentru funcționarea sigură și fiabilă a platformei, utilizăm următorii furnizori de servicii terți:",
+    "third_party_list": [
+      "Vercel & Neon PostgreSQL: găzduirea aplicației, livrare CDN, stocare fișiere și bază de date.",
+      "Resend: livrarea e-mailurilor de verificare a contului, resetare parolă și contact.",
+      "Google, GitHub și Discord (OAuth): autentificare socială opțională.",
+      "Vercel Analytics, Speed Insights și Microsoft Clarity: analiză anonimizată de performanță și utilizabilitate.",
+      "OpenRouter (Mentor AI opțional): utilizat exclusiv pentru a răspunde întrebărilor educaționale trimise de utilizatori atunci când funcția AI este activă."
+    ],
+    "turnstile_text": "Formularele noastre de înregistrare și resetare a parolei sunt protejate împotriva boților automați prin Cloudflare Turnstile (mod invizibil). Prelucrarea datelor de către acest serviciu este reglementată de"
   },
   "leaderboard": {
     "title": "Clasament Comunitar",

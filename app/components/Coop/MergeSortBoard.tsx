@@ -240,14 +240,14 @@ export default function MergeSortBoard({
                   {item.value}
                 </motion.div>
               ))}
-              {Array.from({ length: Math.max(0, game.originalArray.length - game.merged.length) }).map(
-                (_, i) => (
-                  <div
-                    key={`slot-${i}`}
-                    className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl border-2 border-dashed border-gray-200 dark:border-white/15"
-                  />
-                ),
-              )}
+              {Array.from({
+                length: Math.max(0, game.originalArray.length - game.merged.length),
+              }).map((_, i) => (
+                <div
+                  key={`slot-${i}`}
+                  className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl border-2 border-dashed border-gray-200 dark:border-white/15"
+                />
+              ))}
             </div>
           </div>
         </div>

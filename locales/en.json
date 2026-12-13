@@ -263,7 +263,8 @@
       "reset_token_invalid": "The reset token is invalid or has expired.",
       "social_account_error": "This account uses social login (Google/etc.). Please sign in with your social provider.",
       "password_too_short": "Password must be at least 6 characters long.",
-      "user_already_exists": "An account with this email already exists."
+      "user_already_exists": "An account with this email already exists.",
+      "access_denied": "An account with this email already exists using another sign-in method (e.g. email/password or a different provider), or your provider email is not verified."
     },
     "forgot_password_title": "Forgot Password",
     "forgot_password_subtitle": "Enter your email address and we'll send you a link to reset your password.",
@@ -1002,7 +1003,17 @@
     "protection_text": "We implement technical and organizational security measures to protect your data against unauthorized access, alteration, or destruction.",
     "rights_title": "5. Your Rights",
     "rights_text": "You have the right to access, rectify, or delete your personal data. You can delete your account at any time directly from the 'Profile' section.",
-    "back_home": "Back to Home"
+    "back_home": "Back to Home",
+    "third_party_title": "6. Third-Party Services & Bot Protection",
+    "third_party_text": "To operate the platform securely and reliably, we rely on the following third-party service providers:",
+    "third_party_list": [
+      "Vercel & Neon PostgreSQL: application hosting, CDN delivery, file storage, and database management.",
+      "Resend: delivery of account verification, password reset, and contact emails.",
+      "Google, GitHub, and Discord (OAuth): optional social sign-in.",
+      "Vercel Analytics, Speed Insights, and Microsoft Clarity: anonymized performance and usability analytics.",
+      "OpenRouter (optional AI Mentor): used solely to answer study questions submitted by learners when AI assistance is enabled."
+    ],
+    "turnstile_text": "Our registration and password reset forms are protected against automated bots and abuse by Cloudflare Turnstile (invisible mode). Data processing by this service is governed by the"
   },
   "leaderboard": {
     "title": "Community Leaderboard",

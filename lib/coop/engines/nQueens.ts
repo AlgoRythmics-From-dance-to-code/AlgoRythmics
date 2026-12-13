@@ -21,10 +21,7 @@ export function isNQueensSolved(queens: Array<number | null>): boolean {
   return true;
 }
 
-export function initNQueensGame(
-  players: CoopPlayer[],
-  difficulty: CoopDifficulty,
-): NQueensState {
+export function initNQueensGame(players: CoopPlayer[], difficulty: CoopDifficulty): NQueensState {
   const boardSize: 4 | 6 | 8 = difficulty === 'hard' ? 8 : difficulty === 'medium' ? 6 : 4;
   const rowOwners: string[] = [];
   for (let r = 0; r < boardSize; r++) {

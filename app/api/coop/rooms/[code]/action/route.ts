@@ -3,10 +3,7 @@ import { requireCoopUser } from '../../../../../../lib/coop/auth';
 import { getRoomByCode, updateRoomOptimistic } from '../../../../../../lib/coop/db';
 import { applyGameAction, buildClientRoomResponse } from '../../../../../../lib/coop/engines';
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ code: string }> },
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ code: string }> }) {
   try {
     const user = await requireCoopUser();
     if (!user) {

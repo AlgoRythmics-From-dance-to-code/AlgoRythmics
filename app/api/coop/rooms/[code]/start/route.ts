@@ -4,10 +4,7 @@ import { getRoomByCode, updateRoomOptimistic } from '../../../../../../lib/coop/
 import { buildClientRoomResponse, initGameState } from '../../../../../../lib/coop/engines';
 import { GAME_PLAYER_LIMITS } from '../../../../../../lib/coop/types';
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ code: string }> },
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ code: string }> }) {
   try {
     const user = await requireCoopUser();
     if (!user) {
