@@ -1,15 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ROUTES, API_ROUTES } from '../../../lib/constants';
 import { toast } from 'sonner';
 import { useLocale } from '../../i18n/LocaleProvider';
+import TurnstileWidget, { isTurnstileEnabled } from '../../components/TurnstileWidget';
 
 export default function ForgotPasswordPage() {
   const { t } = useLocale();
   const [email, setEmail] = useState('');
+  const [website, setWebsite] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const formStartedAtRef = useRef<number>(Date.now());
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +32,12 @@ export default function ForgotPasswordPage() {
       const response = await fetch(API_ROUTES.AUTH.FORGOT_PASSWORD, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({
+          email,
+          website,
+          formStartedAt: formStartedAtRef.current,
+          turnstileToken: turnstileToken || undefined,
+        }),
       });
 
       const data = await response.json();
@@ -127,10 +136,28 @@ export default function ForgotPasswordPage() {
                     />
                   </div>
 
+                  <div className="hidden" aria-hidden="true">
+                    <label htmlFor="forgot-website">Website</label>
+                    <input
+                      id="forgot-website"
+                      name="website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                    />
+                  </div>
+
+                  <TurnstileWidget
+                    onVerify={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken('')}
+                  />
+
                   <button
                     className="w-full font-montserrat font-bold text-white h-12 sm:h-14 rounded-lg text-lg sm:text-xl hover:opacity-90 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mb-6"
                     style={{ backgroundColor: '#269984', border: 'none' }}
-                    disabled={isLoading}
+                    disabled={isLoading || (isTurnstileEnabled && !turnstileToken)}
                   >
                     {isLoading
                       ? t('login.forgot_password_submit_btn') + '...'

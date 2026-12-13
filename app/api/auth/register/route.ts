@@ -3,13 +3,32 @@ import { NextResponse } from 'next/server';
 import { ROLES } from '../../../../lib/constants';
 import logger from '../../../../lib/logger';
 import { getT } from '../../../../lib/i18n-server';
+import { verifyBotProtection } from '../../../../lib/security/botProtection';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: Request) {
   const t = await getT();
   try {
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
+
+    const botCheck = await verifyBotProtection(req, body, {
+      bucket: 'auth-register',
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+      minFillMs: 1500,
+    });
+    if (!botCheck.ok) {
+      if (botCheck.silentSuccess) {
+        return NextResponse.json({ message: t('toasts.register_success') });
+      }
+      const errMsg =
+        botCheck.reason === 'rate_limited'
+          ? t('contact.errors.rate_limited') || 'Túl sok próbálkozás. Kérjük, próbáld újra később.'
+          : t('toasts.register_error') || 'Ellenőrzési hiba. Kérjük, próbáld újra.';
+      return NextResponse.json({ error: errMsg }, { status: botCheck.status || 400 });
+    }
+
     const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const firstName = typeof body.firstName === 'string' ? body.firstName.trim().slice(0, 50) : '';

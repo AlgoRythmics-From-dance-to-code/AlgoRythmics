@@ -27,6 +27,7 @@ export const ROUTES = {
   FORGOT_PASSWORD: '/forgot-password',
   RESET_PASSWORD: '/reset-password',
   LEADERBOARD: '/leaderboard',
+  COOP: '/coop',
   ADMIN: '/admin',
   ADMIN_STATISTICS: '/admin-statistics',
   ALGORITHM_STATISTICS: '/admin-statistics/algorithms',
