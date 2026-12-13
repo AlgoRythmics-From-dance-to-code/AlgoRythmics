@@ -2,12 +2,22 @@
  * Application-wide constants and URLs
  */
 
+function normalizeBaseOrigin(raw?: string): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    return new URL(raw.trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
 export const APP_CONFIG = {
   NAME: 'AlgoRythmics',
   BASE_URL:
-    process.env.NEXT_PUBLIC_APP_URL ||
-    process.env.AUTH_URL ||
-    process.env.NEXTAUTH_URL ||
+    normalizeBaseOrigin(process.env.NEXT_PUBLIC_APP_URL) ||
+    normalizeBaseOrigin(process.env.PAYLOAD_PUBLIC_SERVER_URL) ||
+    normalizeBaseOrigin(process.env.NEXTAUTH_URL) ||
+    normalizeBaseOrigin(process.env.AUTH_URL) ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000'),
   COOKIE_TOKEN_NAME: 'algorythmics-admin-token',
   TOKEN_EXPIRATION_REMEMBER_ME: 60 * 60 * 24 * 90, // 90 days
