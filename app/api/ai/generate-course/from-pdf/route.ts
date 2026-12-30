@@ -13,70 +13,78 @@ export const maxDuration = 60;
 const ALLOWED_PDF_VIEWS = ['info', 'quiz', 'match', 'order', 'gap-fill', 'debug'] as const;
 type AllowedPdfView = (typeof ALLOWED_PDF_VIEWS)[number];
 
+const ALLOWED_ICONS = ['📘', '🧠', '💻', '📊', '🚀', '⚡', '🧩', '📚', '🔬', '🎯'] as const;
+
 const MAX_INPUT_CHARS = 140_000;
 
-const pdfCourseBlueprintSchema = {
-  type: 'object',
-  properties: {
-    title: localizedStringSchema,
-    slug: {
-      type: 'string',
-      description: 'Short lowercase ASCII kebab-case slug, e.g. adatszerkezetek-alapjai',
-    },
-    summary: localizedStringSchema,
-    heroTagline: localizedStringSchema,
-    difficulty: {
-      type: 'string',
-      enum: ['Beginner', 'Intermediate', 'Advanced'],
-    },
-    estimatedMinutes: { type: 'integer' },
-    icon: {
-      type: 'string',
-      description: 'Single fitting emoji for the course card, e.g. 📘, 🧠, 💻, 📊',
-    },
-    phases: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          title: localizedStringSchema,
-          summary: localizedStringSchema,
-          sourceView: {
-            type: 'string',
-            enum: ['info', 'quiz', 'match', 'order', 'gap-fill', 'debug'],
+function buildPdfBlueprintSchema(desiredPhases: number) {
+  return {
+    type: 'object',
+    properties: {
+      title: localizedStringSchema,
+      slug: {
+        type: 'string',
+        description: 'Short lowercase ASCII kebab-case slug, e.g. adatszerkezetek-alapjai',
+      },
+      summary: localizedStringSchema,
+      heroTagline: localizedStringSchema,
+      difficulty: {
+        type: 'string',
+        enum: ['Beginner', 'Intermediate', 'Advanced'],
+      },
+      estimatedMinutes: { type: 'integer' },
+      icon: {
+        type: 'string',
+        enum: [...ALLOWED_ICONS],
+        description: 'Pick one fitting emoji from the enum.',
+      },
+      phases: {
+        type: 'array',
+        minItems: desiredPhases,
+        maxItems: desiredPhases,
+        description: `Array of EXACTLY ${desiredPhases} course phases covering the PDF from start to finish.`,
+        items: {
+          type: 'object',
+          properties: {
+            title: localizedStringSchema,
+            summary: localizedStringSchema,
+            sourceView: {
+              type: 'string',
+              enum: ['info', 'quiz', 'match', 'order', 'gap-fill', 'debug'],
+            },
+            pageStart: { type: 'integer' },
+            pageEnd: { type: 'integer' },
+            keyConcepts: {
+              type: 'string',
+              description:
+                'Concise comma-separated list of the exact concepts, formulas, terms, or code from those PDF pages that this phase must cover.',
+            },
+            maxPoints: { type: 'integer' },
           },
-          pageStart: { type: 'integer' },
-          pageEnd: { type: 'integer' },
-          keyConcepts: {
-            type: 'string',
-            description:
-              'Concise bullet/comma list of the exact concepts, formulas, terms, or code from those PDF pages that this phase must cover.',
-          },
-          maxPoints: { type: 'integer' },
+          required: [
+            'title',
+            'summary',
+            'sourceView',
+            'pageStart',
+            'pageEnd',
+            'keyConcepts',
+            'maxPoints',
+          ],
         },
-        required: [
-          'title',
-          'summary',
-          'sourceView',
-          'pageStart',
-          'pageEnd',
-          'keyConcepts',
-          'maxPoints',
-        ],
       },
     },
-  },
-  required: [
-    'title',
-    'slug',
-    'summary',
-    'heroTagline',
-    'difficulty',
-    'estimatedMinutes',
-    'icon',
-    'phases',
-  ],
-};
+    required: [
+      'title',
+      'slug',
+      'summary',
+      'heroTagline',
+      'difficulty',
+      'estimatedMinutes',
+      'icon',
+      'phases',
+    ],
+  };
+}
 
 interface RawPdfBlueprint {
   title: LocalizedField;
@@ -175,16 +183,18 @@ export async function POST(req: NextRequest) {
     const systemPrompt = `You are a master instructional designer who converts a teacher's PDF lecture notes/slides into a structured, engaging interactive course.
 Strict pedagogical rules:
 1. Ground 100% of the course strictly in the uploaded PDF material — do NOT invent unrelated topics.
-2. Design a smooth, motivating progression of ${desiredPhases} phases alternating clear theory ('info') with active practice ('quiz', 'match', 'order', 'gap-fill', 'debug'):
-   - Always start with an introductory 'info' phase.
-   - Only use 'debug' if the PDF genuinely contains programming code, SQL, scripts, or formal algorithms; otherwise use 'quiz', 'match', 'order', or 'gap-fill'.
-   - End with a comprehensive 'quiz' (or 'debug'/'gap-fill') mastery check.
-3. For every phase, set 'pageStart' and 'pageEnd' (between ${minPage} and ${maxPage}) to the exact PDF page range that covers that phase's topic, using the "--- PAGE X ---" markers in the text.
-4. Provide natural, accurate translations in ALL 3 languages: Hungarian ("hu"), English ("en"), and Romanian ("ro"). Never leave any language empty.
-5. Keep summaries and taglines crisp (1-2 sentences). Adhere strictly to the JSON schema.`;
+2. CRITICAL: The "phases" array MUST contain EXACTLY ${desiredPhases} distinct phase objects (NEVER return just 1 phase — you MUST output all ${desiredPhases} phases covering pages ${minPage} to ${maxPage}).
+3. Alternate clear theory ('info') with active practice ('quiz', 'match', 'order', 'gap-fill', 'debug'):
+   - Phase 1 MUST be an introductory 'info' phase.
+   - Include a rich variety of interactive phase types across the ${desiredPhases} phases (e.g. info, quiz, match, order, gap-fill, debug).
+   - Only use 'debug' if the PDF genuinely contains programming code, SQL, scripts, or formal algorithms.
+   - The final phase MUST be a comprehensive 'quiz' (or 'debug'/'gap-fill') mastery check.
+4. For every phase, set 'pageStart' and 'pageEnd' (between ${minPage} and ${maxPage}) to the exact PDF page range that covers that phase's topic, using the "--- PAGE X ---" markers in the text.
+5. Provide natural, concise translations in ALL 3 languages: Hungarian ("hu"), English ("en"), and Romanian ("ro"). Keep each title short (3-7 words) and each summary to 1 concise sentence.
+6. For "icon", choose ONE emoji from the allowed enum (never a word).`;
 
     const userPrompt = `Source PDF file: "${fileName}" (Pages ${minPage}–${maxPage}${truncated ? ', sampled due to length' : ''})
-Requested phase count: ${desiredPhases}
+EXACT required phase count: ${desiredPhases} phases
 Difficulty preference: ${difficultyPref === 'Auto' ? 'Determine automatically from the material' : difficultyPref}
 ${teacherNote ? `Teacher's custom focus/instructions: "${teacherNote}"` : ''}
 
@@ -192,7 +202,7 @@ ${teacherNote ? `Teacher's custom focus/instructions: "${teacherNote}"` : ''}
 ${boundedText}
 === END OF PDF CONTENT ===
 
-Create the complete course blueprint and phase outline matching the requested schema.`;
+Output the JSON object with ALL ${desiredPhases} phases in the "phases" array.`;
 
     const requestedModel =
       user.role === ROLES.ADMIN && typeof body.model === 'string' && body.model.trim()
@@ -203,9 +213,12 @@ Create the complete course blueprint and phase outline matching the requested sc
       model: requestedModel,
       systemPrompt,
       userPrompt,
-      schema: pdfCourseBlueprintSchema,
+      schema: buildPdfBlueprintSchema(desiredPhases),
       schemaName: 'pdf_course_blueprint',
       timeoutMs: 60_000,
+      disableReasoning: true,
+      maxTokens: 4096,
+      temperature: 0.4,
     });
 
     const difficulty: 'Beginner' | 'Intermediate' | 'Advanced' =
@@ -262,7 +275,7 @@ Create the complete course blueprint and phase outline matching the requested sc
           180,
           Math.max(10, Number(raw.estimatedMinutes) || sanitizedPhases.length * 5),
         ),
-        icon: typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim().slice(0, 4) : '📘',
+        icon: ALLOWED_ICONS.includes(raw.icon as (typeof ALLOWED_ICONS)[number]) ? raw.icon : '📘',
         phases: sanitizedPhases,
       },
     });
