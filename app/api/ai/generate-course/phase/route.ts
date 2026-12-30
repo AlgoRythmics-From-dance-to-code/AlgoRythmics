@@ -126,7 +126,14 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { courseContext, phase, previousPhasesSummary = [], customInstruction, model } = body;
+    const {
+      courseContext,
+      phase,
+      previousPhasesSummary = [],
+      customInstruction,
+      sourceMaterial,
+      model,
+    } = body;
 
     if (!courseContext || !phase) {
       return NextResponse.json(
@@ -219,6 +226,11 @@ Provide inspiring mascot coaching dialogue ('mascotLine'), encouraging mistake r
         break;
     }
 
+    const boundedSourceMaterial =
+      typeof sourceMaterial === 'string' && sourceMaterial.trim().length > 0
+        ? sourceMaterial.trim().slice(0, 24_000)
+        : '';
+
     const userPrompt = `
 Course Topic: "${courseTopic}"
 Course Difficulty: ${courseDifficulty}
@@ -227,7 +239,11 @@ Phase Summary: "${phaseSummaryHu}"
 Phase Type: "${phaseView}"
 ${customInstruction ? `TEACHER'S SPECIFIC INSTRUCTIONS FOR THIS STEP (MUST FOLLOW): "${customInstruction}"` : ''}
 ${previousPhasesSummary.length > 0 ? `Previous steps covered: ${previousPhasesSummary.join(', ')}` : ''}
-
+${
+  boundedSourceMaterial
+    ? `\nSOURCE MATERIAL FROM THE TEACHER'S PDF (STRICTLY BASE ALL FACTS, QUESTIONS, EXAMPLES, AND DEFINITIONS ON THIS EXCERPT):\n"""\n${boundedSourceMaterial}\n"""\n`
+    : ''
+}
 ${viewSpecificInstructions}
 
 Generate the detailed phase content matching the requested schema. Provide natural, friendly mascot mentoring lines and hints in all 3 languages (hu, en, ro).

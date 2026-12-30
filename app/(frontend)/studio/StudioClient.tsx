@@ -46,6 +46,9 @@ import {
 } from 'lucide-react';
 import { ROUTES, ROLES, ALGORITHMS } from '../../../lib/constants';
 import { lexicalToMarkdown } from '@/lib/courses/lexicalConverter';
+import PdfCourseGeneratorModal, {
+  type GeneratedPdfCoursePayload,
+} from '../../components/Studio/PdfCourseGeneratorModal';
 
 type SupportedLang = 'hu' | 'en' | 'ro';
 
@@ -296,6 +299,7 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
   const teacherLang: SupportedLang = (locale as SupportedLang) || 'hu';
 
   const [activeTab, setActiveTab] = useState<'my_courses' | 'course_editor'>('my_courses');
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [editorStep, setEditorStep] = useState<'basics' | 'phases' | 'mascot'>('basics');
   const [loading, setLoading] = useState(true);
   const [myCourses, setMyCourses] = useState<CourseItem[]>([]);
@@ -604,6 +608,77 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
       },
     ]);
     setActiveTab('course_editor');
+  };
+
+  const handlePdfCourseGenerated = (generated: GeneratedPdfCoursePayload) => {
+    setEditingCourse(null);
+    setIsSlugLocked(false);
+    setExpandedPhaseIdx(0);
+    setActiveEditorLang(teacherLang);
+    setEditorStep('phases');
+    setCourseForm({
+      title: generated.title,
+      slug: generated.slug,
+      summary: generated.summary,
+      heroTagline: generated.heroTagline,
+      difficulty: generated.difficulty,
+      estimatedMinutes: generated.estimatedMinutes,
+      visibility: 'private',
+      isOfficial: false,
+      icon: generated.icon || '📘',
+      accentColor: '#269984',
+      illustrationAsset: 'algo_group_109.svg',
+      mascot: {
+        enabled: true,
+        mode: 'ai-fallback' as MascotMode,
+        name: { hu: 'Bubi', en: 'Bubi', ro: 'Bubi' },
+        asset: 'algo_group_109.svg',
+        accentColor: '#269984',
+        idleTriggerSeconds: 30,
+        mistakeTriggerCount: 2,
+        summonLabel: { hu: 'Segítség kérése', en: 'Summon guide', ro: 'Ajutor' },
+        idlePrompt: {
+          hu: 'Segíthetek a következő lépésben?',
+          en: 'Need help with this step?',
+          ro: 'Ai nevoie de ajutor cu acest pas?',
+        },
+        mistakePrompt: {
+          hu: 'Ne aggódj a hibák miatt, együtt megoldjuk!',
+          en: "Don't worry about mistakes, let's solve it together!",
+          ro: 'Nu-ți face griji, rezolvăm împreună!',
+        },
+        welcomeMessages: [
+          {
+            text: {
+              hu: 'Üdv a kurzuson! Jó tanulást kívánok!',
+              en: 'Welcome to the course! Happy learning!',
+              ro: 'Bun venit la curs! Spor la învățat!',
+            },
+          },
+        ],
+        overconfidentMessages: [
+          {
+            text: {
+              hu: 'Nézd át újra alaposan a lépéseket!',
+              en: 'Review the steps carefully!',
+              ro: 'Verifică pașii cu atenție!',
+            },
+          },
+        ],
+        streakMessages: [
+          {
+            text: {
+              hu: 'Kiváló válaszsorozat! Csak így tovább!',
+              en: 'Great streak! Keep it up!',
+              ro: 'Serie excelentă! Continuă așa!',
+            },
+          },
+        ],
+      },
+    });
+    setPhasesList(generated.phases as PhaseDraft[]);
+    setActiveTab('course_editor');
+    toast.success('Kurzus betöltve a szerkesztőbe! Átnézheted, majd kattints a Mentésre.');
   };
 
   const openEditCourseModal = async (course: CourseItem) => {
@@ -2721,6 +2796,15 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setPdfModalOpen(true)}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-bold text-sm shadow-lg shadow-indigo-700/20 transition-all hover:scale-[1.02] active:scale-95"
+              >
+                <FileText className="w-4 h-4" />
+                PDF-ből Kurzus (AI)
+              </button>
+
               <button
                 onClick={openNewCourseModal}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#269984] hover:bg-[#1e7e6c] text-white font-bold text-sm shadow-lg shadow-teal-700/20 transition-all hover:scale-[1.02] active:scale-95"
@@ -6552,6 +6636,12 @@ export default function StudioClient({ userRole }: { userRole?: string }) {
           </div>
         </div>
       )}
+      <PdfCourseGeneratorModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        onCourseGenerated={handlePdfCourseGenerated}
+        lang={teacherLang}
+      />
     </div>
   );
 }
