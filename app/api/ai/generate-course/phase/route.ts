@@ -261,6 +261,8 @@ Generate the detailed phase content matching the requested schema. Provide natur
       schema: singlePhaseSchema,
       schemaName: 'course_single_phase_content',
       timeoutMs: 60_000,
+      disableReasoning: true,
+      maxTokens: 4096,
     });
 
     // Sanitize and structure the phase

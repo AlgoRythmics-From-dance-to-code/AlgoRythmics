@@ -89,11 +89,28 @@ export function buildRangeTextWithMarkers(
   pages: ExtractedPdfPage[],
   startPage: number,
   endPage: number,
+  maxChars = 135_000,
 ): string {
-  return pages
+  const full = pages
     .filter((p) => p.pageNumber >= startPage && p.pageNumber <= endPage && p.text.trim().length > 0)
     .map((p) => `--- PAGE ${p.pageNumber} ---\n${p.text}`)
     .join('\n\n');
+
+  if (full.length <= maxChars) return full;
+
+  // Smart sampling on the client so even a 500-page PDF stays well below Vercel's 4.5MB body limit
+  const headSize = Math.floor(maxChars * 0.55);
+  const midSize = Math.floor(maxChars * 0.25);
+  const tailSize = maxChars - headSize - midSize;
+  const midStart = Math.floor((full.length - midSize) / 2);
+
+  return [
+    full.slice(0, headSize),
+    '\n\n[... középső kivonat a PDF-ből ...]\n\n',
+    full.slice(midStart, midStart + midSize),
+    '\n\n[... záró rész a PDF-ből ...]\n\n',
+    full.slice(full.length - tailSize),
+  ].join('');
 }
 
 export function buildExcerptForPhase(
