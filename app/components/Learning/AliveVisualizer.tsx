@@ -26,6 +26,49 @@ import { useReportMascotScreen } from '../Course/MascotScreenContext';
 const DROP_THRESHOLD = 50; // pixels
 const EMPTY_PROGRESS: Readonly<Partial<AlgorithmProgress>> = Object.freeze({});
 
+const PATTERN_LABEL_TRANSLATIONS: Record<string, { hu: string; ro: string }> = {
+  'Outer loop': { hu: 'Külső ciklus', ro: 'Buclă exterioară' },
+  'Inner loop': { hu: 'Belső ciklus', ro: 'Buclă interioară' },
+  'Element comparison': { hu: 'Elemek összehasonlítása', ro: 'Compararea elementelor' },
+  'Swap operation': { hu: 'Csere művelet', ro: 'Operație de interschimbare' },
+  'While loop': { hu: 'While ciklus', ro: 'Buclă while' },
+  'Picking the key': { hu: 'Kulcselem kiválasztása', ro: 'Selectarea cheii' },
+  'Shift operation': { hu: 'Eltolás művelet', ro: 'Operație de deplasare' },
+  Insertion: { hu: 'Beszúrás', ro: 'Inserare' },
+  'Min index initialization': { hu: 'Minimum index kezdőérték', ro: 'Inițializare index minim' },
+  'Min comparison': { hu: 'Minimum összehasonlítás', ro: 'Comparare minim' },
+  'Base case': { hu: 'Alapeset', ro: 'Caz de bază' },
+  'Recursive calls': { hu: 'Rekurzív hívások', ro: 'Apeluri recursive' },
+  'Merge function/call': { hu: 'Összefésülés hívás', ro: 'Funcție/apel interclasare' },
+  'Splitting array': { hu: 'Tömb felezése', ro: 'Împărțirea vectorului' },
+  'Pivot selection': { hu: 'Pivot választása', ro: 'Alegerea pivotului' },
+  'Array partitioning/filtering': { hu: 'Tömb particionálása', ro: 'Partiționarea vectorului' },
+  'Iteration loop': { hu: 'Bejáró ciklus', ro: 'Buclă de parcurgere' },
+  'Target comparison': { hu: 'Célelem összehasonlítása', ro: 'Comparare cu ținta' },
+  'Returning index': { hu: 'Index visszaadása', ro: 'Returnarea indexului' },
+  'While loop (low <= high)': { hu: 'While ciklus (low <= high)', ro: 'Buclă while (low <= high)' },
+  'Calculating mid point': { hu: 'Középpont kiszámítása', ro: 'Calculul mijlocului' },
+  'Found target check': { hu: 'Találat ellenőrzése', ro: 'Verificare găsire țintă' },
+  'Updating low/high': { hu: 'Határok frissítése (low/high)', ro: 'Actualizare limite (low/high)' },
+  'Gap reduction loop': { hu: 'Lépésköz-csökkentő ciklus', ro: 'Buclă reducere pas (gap)' },
+  'Gap-based insertion loop': { hu: 'Lépésközös beszúró ciklus', ro: 'Buclă inserare pe pas' },
+  'Element shifting': { hu: 'Elemek eltolása', ro: 'Deplasarea elementelor' },
+  'Building max heap': { hu: 'Max-kupac felépítése', ro: 'Construirea max-heap-ului' },
+  'Extraction loop': { hu: 'Kiemelő ciklus', ro: 'Buclă de extragere' },
+  'Heapify function/call': { hu: 'Kupacolás (heapify) hívás', ro: 'Apel heapify' },
+  'Sorted check': { hu: 'Rendezettség ellenőrzése', ro: 'Verificare sortare' },
+  'Shuffle operation': { hu: 'Keverés művelet', ro: 'Operație de amestecare' },
+  'Safe placement check': { hu: 'Biztonságos mező ellenőrzése', ro: 'Verificare poziție sigură' },
+  'Recursive solve call': { hu: 'Rekurzív megoldás hívás', ro: 'Apel recursiv de rezolvare' },
+  'Backtracking step': { hu: 'Visszalépés (backtrack)', ro: 'Pas de revenire (backtrack)' },
+};
+
+function localizePatternLabel(label: string, locale: string): string {
+  if (locale === 'hu') return PATTERN_LABEL_TRANSLATIONS[label]?.hu ?? label;
+  if (locale === 'ro') return PATTERN_LABEL_TRANSLATIONS[label]?.ro ?? label;
+  return label;
+}
+
 function formatAliveExecutionError(
   rawError: string | undefined,
   t: (key: string) => string,
@@ -233,6 +276,7 @@ function CodeMode({
   t,
   onMistake,
 }: CodeModeProps) {
+  const { locale } = useLocale();
   const [code, setCode] = useState(() => progress?.aliveLastCode || '');
   const [result, setResult] = useState<CodeAnalysisResult | null>(null);
   const [submissions, setSubmissions] = useState(() => progress?.aliveCodeSubmissions || 0);
@@ -389,7 +433,7 @@ function CodeMode({
             >
               {found?.found && <CheckCircle className="w-3 h-3 inline mr-1 -mt-0.5" />}
               {result && !found?.found && <XCircle className="w-3 h-3 inline mr-1 -mt-0.5" />}
-              {p.label}
+              {localizePatternLabel(p.label, locale)}
             </span>
           );
         })}
@@ -506,7 +550,7 @@ function CodeMode({
                         key={m}
                         className="px-3 py-1 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 font-montserrat text-xs font-bold border border-red-500/20"
                       >
-                        {t('alive.missing').replace('{element}', m)}
+                        {t('alive.missing').replace('{element}', localizePatternLabel(m, locale))}
                       </span>
                     ))}
                   </div>

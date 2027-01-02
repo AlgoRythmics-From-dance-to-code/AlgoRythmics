@@ -437,7 +437,7 @@ export default function ProfilePage() {
           {/* Sidebar */}
           <aside className="w-full lg:w-72 flex-shrink-0">
             <div className="bg-white dark:bg-[#111] rounded-3xl p-3 border border-gray-100 dark:border-neutral-800 shadow-sm sticky top-24">
-              <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0">
+              <nav className="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-col gap-1.5 lg:gap-1">
                 {sidebarLinks
                   .filter((link) => {
                     if (
@@ -457,14 +457,18 @@ export default function ProfilePage() {
                         onClick={() => {
                           setActiveTab(link.key);
                         }}
-                        className={`flex items-center gap-3 w-full text-left px-5 py-3.5 rounded-2xl font-montserrat font-bold text-sm transition-all select-none whitespace-nowrap ${
+                        className={`flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 w-full sm:w-auto lg:w-full text-left px-2.5 sm:px-5 py-2.5 sm:py-3.5 rounded-2xl font-montserrat font-bold text-[11px] sm:text-sm transition-all select-none ${
                           activeTab === link.key
-                            ? 'bg-[#269984] text-white shadow-lg shadow-[#269984]/30 scale-[1.02]'
+                            ? 'bg-[#269984] text-white shadow-lg shadow-[#269984]/30 lg:scale-[1.02]'
                             : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800'
                         }`}
                       >
-                        <Icon size={18} strokeWidth={2.5} />
-                        {t(`profile.tabs.${link.key}`)}
+                        <Icon
+                          size={15}
+                          strokeWidth={2.5}
+                          className="shrink-0 sm:w-[17px] sm:h-[17px]"
+                        />
+                        <span className="truncate">{t(`profile.tabs.${link.key}`)}</span>
                       </button>
                     );
                   })}
@@ -486,7 +490,7 @@ export default function ProfilePage() {
               ></div>
               <div className="absolute -right-20 -top-20 w-64 h-64 bg-white/10 rounded-full blur-3xl"></div>
 
-              <div className="absolute -bottom-10 left-0 right-0 sm:left-8 flex flex-col sm:flex-row items-center sm:items-end gap-3 sm:gap-6 z-10 px-4 sm:px-0">
+              <div className="absolute -bottom-20 sm:-bottom-10 left-0 right-0 sm:left-8 flex flex-col sm:flex-row items-center sm:items-end gap-2.5 sm:gap-6 z-10 px-4 sm:px-0">
                 <div className="relative group flex-shrink-0">
                   <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl sm:rounded-3xl border-4 sm:border-[6px] border-white dark:border-[#111] bg-white dark:bg-neutral-800 shadow-xl overflow-hidden flex items-center justify-center relative">
                     {avatarUrl ? (
@@ -512,7 +516,7 @@ export default function ProfilePage() {
                   )}
                 </div>
 
-                <div className="mb-6 sm:mb-16 text-center sm:text-left min-w-0 max-w-full">
+                <div className="mb-0 sm:mb-16 text-center sm:text-left min-w-0 max-w-full">
                   <h2 className="font-montserrat font-black text-2xl sm:text-3xl text-slate-900 sm:text-white dark:text-white sm:drop-shadow-md truncate">
                     {fullName}
                   </h2>
@@ -520,7 +524,7 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <div className="pt-20 sm:pt-24 px-4 sm:px-8 pb-10 flex-1 overflow-hidden">
+            <div className="pt-24 sm:pt-24 px-4 sm:px-8 pb-10 flex-1 overflow-hidden">
               {/* Tab Content */}
               <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 h-full">
                 {/* Public Profile Content */}

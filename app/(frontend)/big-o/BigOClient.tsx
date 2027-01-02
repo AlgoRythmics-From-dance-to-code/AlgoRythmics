@@ -1045,10 +1045,10 @@ export default function BigOClient() {
 
             {/* Control Action Buttons */}
             <div className="flex flex-col sm:flex-row items-center justify-between border-t border-gray-200/50 dark:border-white/5 pt-6 mt-6 gap-4">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 sm:gap-3 w-full sm:w-auto">
                 <button
                   onClick={toggleRacePlayback}
-                  className={`px-8 py-3.5 rounded-2xl font-montserrat font-bold text-sm flex items-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer ${
+                  className={`px-5 sm:px-8 py-3 sm:py-3.5 rounded-2xl font-montserrat font-bold text-sm flex items-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer ${
                     isRunning
                       ? 'bg-amber-600 text-white shadow-amber-600/20'
                       : 'bg-[#269984] text-white hover:bg-[#1f7a6a] shadow-[#269984]/20'
@@ -1068,14 +1068,14 @@ export default function BigOClient() {
                 </button>
                 <button
                   onClick={resetRace}
-                  className="px-5 py-3.5 rounded-2xl font-montserrat font-bold text-sm bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-all flex items-center gap-2 cursor-pointer"
+                  className="px-4 sm:px-5 py-3 sm:py-3.5 rounded-2xl font-montserrat font-bold text-sm bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-all flex items-center gap-2 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   {t('big_o.reset') || 'Reset'}
                 </button>
                 <button
                   onClick={generateRaceArray}
-                  className="px-5 py-3.5 rounded-2xl font-montserrat font-bold text-sm bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-all flex items-center gap-2 cursor-pointer"
+                  className="px-4 sm:px-5 py-3 sm:py-3.5 rounded-2xl font-montserrat font-bold text-sm bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-all flex items-center gap-2 cursor-pointer"
                 >
                   <Shuffle className="w-4 h-4 text-[#269984]" />
                   {t('big_o.shuffle') || 'Keverés'}
@@ -1153,28 +1153,28 @@ export default function BigOClient() {
               </div>
 
               {/* Left Stats */}
-              <div className="grid grid-cols-3 gap-4 border-t border-gray-200/50 dark:border-white/5 pt-4 mt-6 text-center font-montserrat">
-                <div>
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">
+              <div className="grid grid-cols-3 gap-2 sm:gap-4 border-t border-gray-200/50 dark:border-white/5 pt-4 mt-6 text-center font-montserrat">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-[10px] leading-tight text-gray-500 font-bold uppercase break-words">
                     {t('big_o.comparisons') || 'Comparisons'}
                   </span>
-                  <span className="text-lg font-black text-[#269984]">
+                  <span className="text-base sm:text-lg font-black text-[#269984]">
                     {currentStepLeft === 0 ? '-' : activeLeftStepObj.comparisons || 0}
                   </span>
                 </div>
-                <div>
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-[10px] leading-tight text-gray-500 font-bold uppercase break-words">
                     {t('big_o.swaps_writes') || 'Swaps / Writes'}
                   </span>
-                  <span className="text-lg font-black text-[#269984]">
+                  <span className="text-base sm:text-lg font-black text-[#269984]">
                     {currentStepLeft === 0 ? '-' : activeLeftStepObj.swapCount || 0}
                   </span>
                 </div>
-                <div>
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-[10px] leading-tight text-gray-500 font-bold uppercase break-words">
                     {t('big_o.total_steps') || 'Total Steps'}
                   </span>
-                  <span className="text-lg font-black text-[#269984]">
+                  <span className="text-base sm:text-lg font-black text-[#269984]">
                     {currentStepLeft === 0
                       ? '-'
                       : (activeLeftStepObj.comparisons || 0) +
@@ -1237,28 +1237,28 @@ export default function BigOClient() {
               </div>
 
               {/* Right Stats */}
-              <div className="grid grid-cols-3 gap-4 border-t border-gray-200/50 dark:border-white/5 pt-4 mt-6 text-center font-montserrat">
-                <div>
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">
+              <div className="grid grid-cols-3 gap-2 sm:gap-4 border-t border-gray-200/50 dark:border-white/5 pt-4 mt-6 text-center font-montserrat">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-[10px] leading-tight text-gray-500 font-bold uppercase break-words">
                     {t('big_o.comparisons') || 'Comparisons'}
                   </span>
-                  <span className="text-lg font-black text-[#269984]">
+                  <span className="text-base sm:text-lg font-black text-[#269984]">
                     {currentStepRight === 0 ? '-' : activeRightStepObj.comparisons || 0}
                   </span>
                 </div>
-                <div>
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-[10px] leading-tight text-gray-500 font-bold uppercase break-words">
                     {t('big_o.swaps_writes') || 'Swaps / Writes'}
                   </span>
-                  <span className="text-lg font-black text-[#269984]">
+                  <span className="text-base sm:text-lg font-black text-[#269984]">
                     {currentStepRight === 0 ? '-' : activeRightStepObj.swapCount || 0}
                   </span>
                 </div>
-                <div>
-                  <span className="block text-[10px] text-gray-500 font-bold uppercase">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-[10px] leading-tight text-gray-500 font-bold uppercase break-words">
                     {t('big_o.total_steps') || 'Total Steps'}
                   </span>
-                  <span className="text-lg font-black text-[#269984]">
+                  <span className="text-base sm:text-lg font-black text-[#269984]">
                     {currentStepRight === 0
                       ? '-'
                       : (activeRightStepObj.comparisons || 0) +

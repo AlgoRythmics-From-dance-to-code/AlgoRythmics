@@ -30,8 +30,8 @@ const MatchingComponent = dynamic(() => import('./MatchingComponent'));
 const OrderingComponent = dynamic(() => import('./OrderingComponent'));
 const GapFillComponent = dynamic(() => import('./GapFillComponent'));
 const DebugComponent = dynamic(() => import('./DebugComponent'));
-const ConfidenceSelector = dynamic(() => import('./ConfidenceSelector'));
-const AdaptiveFeedbackCard = dynamic(() => import('./AdaptiveFeedbackCard'));
+import ConfidenceSelector from './ConfidenceSelector';
+import AdaptiveFeedbackCard from './AdaptiveFeedbackCard';
 
 import {
   evaluateConfidence,
@@ -321,7 +321,9 @@ function QuizComponent({
       {questions.length > 1 && (
         <div className="flex items-center justify-between text-xs font-black uppercase tracking-widest text-gray-400">
           <span>
-            {t('course.quiz.question_progress') || 'Kérdés'} {questionIdx + 1} / {questions.length}
+            {(t('course.quiz.question_progress') || '{current} / {total}')
+              .replace('{current}', String(questionIdx + 1))
+              .replace('{total}', String(questions.length))}
           </span>
         </div>
       )}
@@ -329,7 +331,26 @@ function QuizComponent({
         data-mascot-anchor="quiz-question"
         className="text-xl font-bold text-black dark:text-white leading-snug"
       >
-        {q.question}
+        {q.question.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((segment, i) => {
+          if (segment.startsWith('**') && segment.endsWith('**')) {
+            return (
+              <strong key={i} className="font-black text-[#269984] dark:text-[#36D6BA]">
+                {segment.slice(2, -2)}
+              </strong>
+            );
+          }
+          if (segment.startsWith('`') && segment.endsWith('`')) {
+            return (
+              <code
+                key={i}
+                className="px-1.5 py-0.5 mx-0.5 rounded bg-gray-100 dark:bg-white/10 font-mono text-base text-[#269984] dark:text-[#36D6BA]"
+              >
+                {segment.slice(1, -1)}
+              </code>
+            );
+          }
+          return <React.Fragment key={i}>{segment}</React.Fragment>;
+        })}
       </h3>
 
       {/* Options List */}
@@ -1014,49 +1035,54 @@ export default function CoursePlayer({
     setShowRestartModal(true);
   };
 
-  const savePartialPhaseProgress = useCallback(() => {
-    if (!activePhase) return;
-    const elapsed = Date.now() - phaseStartTime.current;
-    if (elapsed < 500) return;
-    const progress = algorithmProgress[activePhase.sourceAlgorithmId || course.algorithmId] || {};
-    let helpUsed = false;
-    if (activePhase.sourceView === 'create') helpUsed = !!progress.createHelpUsed;
-    if (activePhase.sourceView === 'alive' || activePhase.sourceView === 'final-challenge')
-      helpUsed = !!progress.aliveHelpUsed;
-    if (activePhase.sourceView === 'control') helpUsed = (progress.controlHintsUsed || 0) > 0;
+  const savePartialPhaseProgress = useCallback(
+    (skipFetch = false) => {
+      if (!activePhase) return;
+      const elapsed = Date.now() - phaseStartTime.current;
+      if (elapsed < 500) return;
+      const progress = algorithmProgress[activePhase.sourceAlgorithmId || course.algorithmId] || {};
+      let helpUsed = false;
+      if (activePhase.sourceView === 'create') helpUsed = !!progress.createHelpUsed;
+      if (activePhase.sourceView === 'alive' || activePhase.sourceView === 'final-challenge')
+        helpUsed = !!progress.aliveHelpUsed;
+      if (activePhase.sourceView === 'control') helpUsed = (progress.controlHintsUsed || 0) > 0;
 
-    const unflushedMistakes = Math.max(0, phaseMistakesCount - phaseFlushedMistakesRef.current);
-    updateCoursePhaseStats(course.slug, activePhase.phaseId, {
-      timeSpentMs:
-        (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.timeSpentMs || 0) +
-        elapsed,
-      helpUsed,
-      mascotHelpCount:
-        (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.mascotHelpCount || 0) +
-        phaseMascotHelpCount.current,
-      mistakes:
-        (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.mistakes || 0) +
-        unflushedMistakes,
-      mascotIntentionallyDisabled: isGloballyEnabled && !mascotEnabled,
-    });
-    updateCourseTotalTime(course.slug, elapsed);
-    phaseStartTime.current = Date.now();
-    phaseMascotHelpCount.current = 0;
-    phaseFlushedMistakesRef.current = phaseMistakesCount;
-    syncProgress();
-  }, [
-    activePhase,
-    algorithmProgress,
-    course.algorithmId,
-    course.slug,
-    courseProgress,
-    isGloballyEnabled,
-    mascotEnabled,
-    phaseMistakesCount,
-    updateCoursePhaseStats,
-    updateCourseTotalTime,
-    syncProgress,
-  ]);
+      const unflushedMistakes = Math.max(0, phaseMistakesCount - phaseFlushedMistakesRef.current);
+      updateCoursePhaseStats(course.slug, activePhase.phaseId, {
+        timeSpentMs:
+          (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.timeSpentMs || 0) +
+          elapsed,
+        helpUsed,
+        mascotHelpCount:
+          (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.mascotHelpCount ||
+            0) + phaseMascotHelpCount.current,
+        mistakes:
+          (courseProgress[course.slug]?.detailedStats?.[activePhase.phaseId]?.mistakes || 0) +
+          unflushedMistakes,
+        mascotIntentionallyDisabled: isGloballyEnabled && !mascotEnabled,
+      });
+      updateCourseTotalTime(course.slug, elapsed);
+      phaseStartTime.current = Date.now();
+      phaseMascotHelpCount.current = 0;
+      phaseFlushedMistakesRef.current = phaseMistakesCount;
+      if (!skipFetch) {
+        syncProgress();
+      }
+    },
+    [
+      activePhase,
+      algorithmProgress,
+      course.algorithmId,
+      course.slug,
+      courseProgress,
+      isGloballyEnabled,
+      mascotEnabled,
+      phaseMistakesCount,
+      updateCoursePhaseStats,
+      updateCourseTotalTime,
+      syncProgress,
+    ],
+  );
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -1065,7 +1091,7 @@ export default function CoursePlayer({
       }
     };
     const handleBeforeUnload = () => {
-      savePartialPhaseProgress();
+      savePartialPhaseProgress(true);
       if (sessionStatus !== 'authenticated') return;
       const {
         completedIds,
@@ -1565,7 +1591,7 @@ export default function CoursePlayer({
                                   whileTap={!locked ? { scale: 0.92 } : {}}
                                   className={`relative flex items-center justify-center shrink-0 transition-all duration-300 ${
                                     locked
-                                      ? 'w-7 h-7 rounded-full bg-gray-100 dark:bg-white/5 opacity-40 cursor-not-allowed'
+                                      ? 'w-7 h-7 rounded-full bg-gray-100 dark:bg-white/10 border border-gray-300/80 dark:border-white/20 cursor-not-allowed'
                                       : completed
                                         ? 'w-9 h-9 rounded-full text-white cursor-pointer'
                                         : isActive
@@ -1609,7 +1635,7 @@ export default function CoursePlayer({
                                     </motion.div>
                                   ) : (
                                     <span
-                                      className={`text-[11px] font-black ${locked ? 'text-gray-300 dark:text-white/20' : ''}`}
+                                      className={`text-[11px] font-black ${locked ? 'text-gray-500 dark:text-gray-400' : ''}`}
                                     >
                                       {item.index + 1}
                                     </span>

@@ -26,7 +26,8 @@ const serverDictionaries: Partial<Record<Locale, Record<string, unknown>>> = {
 
 const montserrat = Montserrat({
   variable: '--font-montserrat',
-  subsets: ['latin'],
+  subsets: ['latin', 'latin-ext'],
+  weight: ['400', '500', '600', '700', '800', '900'],
   display: 'swap',
 });
 

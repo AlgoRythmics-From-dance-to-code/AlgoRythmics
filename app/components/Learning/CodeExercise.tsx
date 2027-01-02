@@ -512,7 +512,7 @@ export default function CodeExercise({ algorithmId, onMistake }: CodeExercisePro
                           ? 'border-red-500 bg-red-500/15 text-red-300 animate-[shake_0.3s_ease-in-out]'
                           : 'border-[#269984]/40 bg-[#151515] text-white placeholder:text-gray-500 focus:border-[#269984]'
                     }`}
-                    style={{ width: `${blank.widthCh + 2}ch` }}
+                    style={{ width: `${blank.widthCh + 4}ch` }}
                   />
                 </span>
               );

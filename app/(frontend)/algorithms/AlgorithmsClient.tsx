@@ -73,6 +73,8 @@ export default function AlgorithmsClient() {
         localizedDesc.includes(query) ||
         localizedCategory.includes(query) ||
         localizedDifficulty.includes(query) ||
+        algo.id.toLowerCase().includes(query) ||
+        algo.id.replace(/-/g, ' ').toLowerCase().includes(query) ||
         algo.category.toLowerCase().includes(query) ||
         algo.difficulty.toLowerCase().includes(query);
 

@@ -123,11 +123,13 @@ export default function DanceSortBoard({
                   layout
                   style={{ height: `${heightPct}%` }}
                   className={`w-full rounded-t-2xl flex items-start justify-center pt-3 font-montserrat font-bold text-lg sm:text-xl transition-colors ${
-                    isPinged
-                      ? 'bg-amber-400 text-black ring-4 ring-amber-300/60'
-                      : isHighlighted
-                        ? 'bg-[#269984] text-white shadow-lg shadow-[#269984]/30 ring-4 ring-[#269984]/30'
-                        : 'bg-gray-200 dark:bg-white/15 text-gray-800 dark:text-gray-200 group-hover:bg-gray-300 dark:group-hover:bg-white/25'
+                    isHighlighted && isPinged
+                      ? 'bg-[#269984] text-white shadow-lg shadow-[#269984]/30 ring-4 ring-amber-400'
+                      : isPinged
+                        ? 'bg-amber-400 text-black ring-4 ring-amber-300/60'
+                        : isHighlighted
+                          ? 'bg-[#269984] text-white shadow-lg shadow-[#269984]/30 ring-4 ring-[#269984]/30'
+                          : 'bg-gray-200 dark:bg-white/15 text-gray-800 dark:text-gray-200 group-hover:bg-gray-300 dark:group-hover:bg-white/25'
                   }`}
                 >
                   {val}

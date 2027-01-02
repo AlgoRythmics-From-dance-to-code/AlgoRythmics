@@ -307,7 +307,7 @@ function CertificatePageContent() {
             </div>
 
             {/* Footer Metadata Grid */}
-            <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-4 mt-8 pt-6 border-t border-neutral-800/80 items-center">
+            <div className="w-full grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-6 sm:gap-4 mt-8 pt-6 border-t border-neutral-800/80 items-center">
               {/* Date of Issue */}
               <div className="flex flex-col items-center sm:items-start text-center sm:text-left">
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
@@ -335,7 +335,7 @@ function CertificatePageContent() {
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
                   {tr('certificate_page.verification_id', 'Certificate ID')}
                 </span>
-                <span className="cert-accent text-[11px] font-mono font-bold text-[#269984] bg-[#269984]/10 px-2 py-0.5 rounded border border-[#269984]/20 break-all max-w-full">
+                <span className="cert-accent text-[10px] font-mono font-bold text-[#269984] bg-[#269984]/10 px-2 py-0.5 rounded border border-[#269984]/20 break-all sm:whitespace-nowrap max-w-full">
                   {data.certificateId}
                 </span>
               </div>

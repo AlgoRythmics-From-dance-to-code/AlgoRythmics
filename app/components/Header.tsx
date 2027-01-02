@@ -122,7 +122,7 @@ export default function Header() {
         </Link>
 
         {/* Desktop Nav — centre links */}
-        <nav className="hidden md:flex items-center gap-5 lg:gap-8">
+        <nav className="hidden lg:flex items-center gap-6 xl:gap-8">
           {isAuthenticated ? (
             <>
               <NavLink href={ROUTES.HOME} label={t('nav.home')} active={pathname === ROUTES.HOME} />
@@ -156,7 +156,7 @@ export default function Header() {
         </nav>
 
         {/* Right actions (Desktop) */}
-        <div className="hidden md:flex items-center gap-4 lg:gap-6">
+        <div className="hidden lg:flex items-center gap-4 xl:gap-6">
           {!isAuthLoading && !isAuthenticated && (
             <>
               <button
@@ -431,7 +431,7 @@ export default function Header() {
           type="button"
           aria-label={t('nav.menu') || 'Toggle navigation menu'}
           aria-expanded={menuOpen}
-          className="md:hidden flex flex-col gap-1.5 p-2"
+          className="lg:hidden flex flex-col gap-1.5 p-2"
           onClick={() => setMenuOpen(!menuOpen)}
         >
           <span
@@ -448,7 +448,7 @@ export default function Header() {
 
       {/* Mobile menu */}
       {menuOpen && (
-        <div className="md:hidden absolute top-[var(--header-height)] left-0 right-0 max-h-[calc(100vh-var(--header-height))] overflow-y-auto bg-[#269984] shadow-2xl border-t border-white/10 animate-in slide-in-from-top-2 duration-300">
+        <div className="lg:hidden absolute top-[var(--header-height)] left-0 right-0 max-h-[calc(100vh-var(--header-height))] overflow-y-auto bg-[#269984] shadow-2xl border-t border-white/10 animate-in slide-in-from-top-2 duration-300">
           <nav className="flex flex-col p-8 gap-6">
             {isAuthenticated ? (
               <div className="flex flex-col gap-5">
