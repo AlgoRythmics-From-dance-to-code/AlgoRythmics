@@ -317,7 +317,12 @@ export default function CoopRoomClient({ code }: { code: string }) {
                       className="w-10 h-10 rounded-full text-white font-bold flex items-center justify-center shrink-0"
                       style={{ backgroundColor: p.color }}
                     >
-                      {p.name.slice(0, 2).toUpperCase()}
+                      {(() => {
+                        const parts = p.name.trim().split(/\s+/).filter(Boolean);
+                        return parts.length >= 2
+                          ? (parts[0][0] + parts[1][0]).toUpperCase()
+                          : p.name.slice(0, 2).toUpperCase();
+                      })()}
                     </div>
                     <div>
                       <div className="font-bold text-sm flex items-center gap-1.5">
@@ -329,14 +334,16 @@ export default function CoopRoomClient({ code }: { code: string }) {
                         )}
                       </div>
                       <div className="text-xs text-gray-500">
-                        {p.userId === room.hostUserId ? t('coop.host_badge') : ''}
-                        {p.role
-                          ? ` • ${
-                              p.role === 'operator'
-                                ? t('coop.capsule.role_operator')
-                                : t('coop.capsule.role_navigator')
-                            }`
-                          : ''}
+                        {[
+                          p.userId === room.hostUserId ? t('coop.host_badge') : null,
+                          p.role
+                            ? p.role === 'operator'
+                              ? t('coop.capsule.role_operator')
+                              : t('coop.capsule.role_navigator')
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
                       </div>
                     </div>
                   </div>
@@ -437,10 +444,12 @@ export default function CoopRoomClient({ code }: { code: string }) {
               <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
                 {t('coop.need_more_players', { min: limits.min })}
               </p>
-            ) : (
+            ) : !isHost ? (
               <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                {isHost ? t('coop.start_game') : t('coop.waiting_host')}
+                {t('coop.waiting_host')}
               </p>
+            ) : (
+              <div />
             )}
 
             {isHost && (
@@ -483,11 +492,39 @@ export default function CoopRoomClient({ code }: { code: string }) {
             </p>
           </div>
 
-          {elapsedSec !== null && (
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
-              {t('coop.time_label')}: {Math.floor(elapsedSec / 60)}m {elapsedSec % 60}s
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {elapsedSec !== null && (
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
+                {t('coop.time_label')}: {Math.floor(elapsedSec / 60)}m {elapsedSec % 60}s
+              </div>
+            )}
+            {room.game && 'moves' in room.game && (
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
+                {t('coop.moves_label')}: {room.game.moves}
+              </div>
+            )}
+            {room.game && 'mistakes' in room.game && (
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
+                {t('coop.mistakes_label')}: {room.game.mistakes}
+              </div>
+            )}
+            {room.game?.kind === 'dance-sort' && (
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
+                {t('coop.streak_label')}: {room.game.bestStreak}
+              </div>
+            )}
+            {room.game?.kind === 'n-queens' && (
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
+                {t('coop.backtracks_label')}: {room.game.backtracks}
+              </div>
+            )}
+            {room.game?.kind === 'capsule' && (
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/80 dark:bg-white/10 text-sm font-bold">
+                {t('coop.strikes_label')}: {Math.max(0, room.game.maxStrikes - room.game.strikes)} /{' '}
+                {room.game.maxStrikes}
+              </div>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             {room.gameType === 'capsule' && (

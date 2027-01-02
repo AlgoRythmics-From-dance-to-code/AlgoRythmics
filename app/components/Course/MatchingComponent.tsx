@@ -287,13 +287,13 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
                 data-mascot-anchor={`match-left-${idx}`}
                 type="button"
                 onClick={() => handleLeftSelect(item.id)}
-                className={`w-full group relative flex items-center justify-between p-4 sm:p-5 rounded-2xl border-2 transition-all text-left ${
+                className={`w-full group relative flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 p-4 sm:p-5 rounded-2xl border-2 transition-all text-left ${
                   isSelected
                     ? 'border-[#269984] bg-[#269984]/10 dark:bg-[#269984]/20 shadow-md ring-2 ring-[#269984]/20'
                     : 'border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/5 hover:border-[#269984]/40'
                 }`}
               >
-                <span className="font-bold text-sm text-gray-800 dark:text-gray-200">
+                <span className="font-bold text-sm text-gray-800 dark:text-gray-200 shrink-0">
                   {item.text}
                 </span>
                 <AnimatePresence>
@@ -301,7 +301,7 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
                     <motion.div
                       initial={{ opacity: 0, x: -10 }}
                       animate={{ opacity: 1, x: 0 }}
-                      className={`flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl text-xs font-black ${
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black min-w-0 ${
                         showFeedback
                           ? match?.isCorrect
                             ? 'bg-emerald-500 text-white shadow-sm'
@@ -309,8 +309,8 @@ export default function MatchingComponent({ phase, courseId, onMistake }: Matchi
                           : 'bg-[#269984]/15 text-[#269984] dark:text-[#36D6BA]'
                       }`}
                     >
-                      <ArrowRight className="w-3 h-3" />
-                      <span>{rightItem.text}</span>
+                      <ArrowRight className="w-3 h-3 shrink-0" />
+                      <span className="break-words">{rightItem.text}</span>
                     </motion.div>
                   )}
                 </AnimatePresence>

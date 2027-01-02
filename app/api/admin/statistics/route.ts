@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { Where } from 'payload';
 import { getPayloadInstance } from '../../../../lib/payload';
-import { ROLES } from '../../../../lib/constants';
+import { ALGORITHMS, ROLES } from '../../../../lib/constants';
 import { authorizeTeacherOrAdmin } from '../../../../lib/ai/aiAuthHelper';
 import {
   ADMIN_STATS_API_COPY,
@@ -851,33 +851,38 @@ export async function GET(req: Request) {
         : 0,
     };
 
-    // E. Algorithm Hesitation List
-    const algorithmHesitationList = Object.entries(algorithmStatsMap).map(([algoId, data]) => {
-      const algoEvents = scopedEventsDocs.filter((e) => e.algorithmId === algoId && e.durationMs);
-      const avgDuration =
-        algoEvents.length > 0
-          ? Math.round(algoEvents.reduce((s, e) => s + (e.durationMs || 0), 0) / algoEvents.length)
-          : 0;
-
-      const totalMistakes = data.totalMistakes || 0;
-      const totalDecisions = (data.decisionsWrong || 0) + (data.decisionsCorrect || 0);
-      const errorRate =
-        totalDecisions > 0
-          ? Math.min(100, Math.round((data.decisionsWrong / totalDecisions) * 100))
-          : data.totalAttempts > 0
-            ? Math.min(100, Math.round((totalMistakes / data.totalAttempts) * 100))
+    // E. Algorithm Hesitation List (restrict strictly to the registered standalone algorithms)
+    const knownAlgorithmIds = new Set<string>(ALGORITHMS.map((a) => a.id));
+    const algorithmHesitationList = Object.entries(algorithmStatsMap)
+      .filter(([algoId]) => knownAlgorithmIds.has(algoId))
+      .map(([algoId, data]) => {
+        const algoEvents = scopedEventsDocs.filter((e) => e.algorithmId === algoId && e.durationMs);
+        const avgDuration =
+          algoEvents.length > 0
+            ? Math.round(
+                algoEvents.reduce((s, e) => s + (e.durationMs || 0), 0) / algoEvents.length,
+              )
             : 0;
 
-      return {
-        algorithmId: algoId,
-        averageHesitationMs: avgDuration,
-        averageHesitationSeconds: Number((avgDuration / 1000).toFixed(1)),
-        totalMistakes,
-        errorRate,
-        completedCount: data.completedCount,
-        hintsUsed: data.totalHints,
-      };
-    });
+        const totalMistakes = data.totalMistakes || 0;
+        const totalDecisions = (data.decisionsWrong || 0) + (data.decisionsCorrect || 0);
+        const errorRate =
+          totalDecisions > 0
+            ? Math.min(100, Math.round((data.decisionsWrong / totalDecisions) * 100))
+            : data.totalAttempts > 0
+              ? Math.min(100, Math.round((totalMistakes / data.totalAttempts) * 100))
+              : 0;
+
+        return {
+          algorithmId: algoId,
+          averageHesitationMs: avgDuration,
+          averageHesitationSeconds: Number((avgDuration / 1000).toFixed(1)),
+          totalMistakes,
+          errorRate,
+          completedCount: data.completedCount,
+          hintsUsed: data.totalHints,
+        };
+      });
 
     algorithmHesitationList.sort((a, b) => b.averageHesitationMs - a.averageHesitationMs);
 

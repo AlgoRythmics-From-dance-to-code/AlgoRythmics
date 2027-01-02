@@ -593,6 +593,9 @@ export const useAlgorithmStore = create<AlgorithmState>()(
             }),
           });
         } catch (err) {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            return;
+          }
           console.error('[Store] Sync failed:', err);
         }
       },

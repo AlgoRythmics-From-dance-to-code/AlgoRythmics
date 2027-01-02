@@ -23,7 +23,7 @@ export async function extractTextFromPdfFile(
   file: File,
   onProgress?: (currentPage: number, totalPages: number) => void,
 ): Promise<ExtractedPdfResult> {
-  const pdfjs = await import('pdfjs-dist');
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
   const arrayBuffer = await file.arrayBuffer();

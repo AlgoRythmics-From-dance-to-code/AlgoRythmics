@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -102,6 +103,26 @@ export default function CapsuleNavigatorManual({ game }: { game: NavigatorCapsul
           </div>
         </div>
       </div>
+
+      {/* Live event feedback from Operator actions */}
+      {game.lastFeedback && (
+        <div
+          className={`rounded-xl px-4 py-2.5 text-sm font-bold border flex items-center gap-2 ${
+            game.lastFeedback.type === 'error'
+              ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300'
+              : game.lastFeedback.type === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                : 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-300 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-200'
+          }`}
+        >
+          {game.lastFeedback.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
+          {t(game.lastFeedback.messageKey, { name: game.lastFeedback.actorName || '' })}
+        </div>
+      )}
 
       {/* Secret Manual Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -204,14 +225,16 @@ export default function CapsuleNavigatorManual({ game }: { game: NavigatorCapsul
           <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
             {t('coop.capsule.bigo_ref_title')}
           </p>
-          <div className="grid grid-cols-2 gap-1.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
             {BIG_O_REFERENCE.map((item) => (
               <div
                 key={item.name}
-                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-gray-50 dark:bg-white/5"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-gray-50 dark:bg-white/5"
               >
                 <span className="font-medium">{item.name}</span>
-                <span className="font-mono font-bold text-[#269984]">{item.complexity}</span>
+                <span className="font-mono font-bold text-[#269984] whitespace-nowrap">
+                  {item.complexity}
+                </span>
               </div>
             ))}
           </div>

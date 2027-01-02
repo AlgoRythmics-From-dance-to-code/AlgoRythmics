@@ -39,6 +39,18 @@ const BADGE_STYLES: Record<'blue' | 'red' | 'green', string> = {
 
 const COL_LABELS = ['A', 'B', 'C', 'D'];
 
+function isBlindQueenInConflict(queens: Array<number | null>, row: number, col: number): boolean {
+  for (let r = 0; r < queens.length; r++) {
+    if (r === row) continue;
+    const c = queens[r];
+    if (c === null) continue;
+    if (c === col || Math.abs(r - row) === Math.abs(c - col)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function CapsuleOperatorBoard({
   game,
   busy,
@@ -367,6 +379,7 @@ export default function CapsuleOperatorBoard({
                   <span className="text-xs font-mono text-gray-400 text-center">{r + 1}</span>
                   {Array.from({ length: 4 }).map((__, c) => {
                     const hasQ = blindQueens.queens[r] === c;
+                    const conflict = hasQ && isBlindQueenInConflict(blindQueens.queens, r, c);
                     return (
                       <button
                         key={`qc-${r}-${c}`}
@@ -374,11 +387,13 @@ export default function CapsuleOperatorBoard({
                         disabled={busy || blindQueens.solved}
                         onClick={() => onAction({ type: 'queens_toggle', row: r, col: c })}
                         className={`aspect-square rounded-lg flex items-center justify-center border transition-all ${
-                          hasQ
-                            ? 'bg-[#269984] border-[#269984] text-white shadow'
-                            : (r + c) % 2 === 1
-                              ? 'bg-gray-200 dark:bg-white/15 border-transparent hover:border-[#269984]'
-                              : 'bg-gray-100 dark:bg-white/5 border-transparent hover:border-[#269984]'
+                          conflict
+                            ? 'bg-rose-500 border-rose-500 text-white animate-pulse shadow-md'
+                            : hasQ
+                              ? 'bg-[#269984] border-[#269984] text-white shadow'
+                              : (r + c) % 2 === 1
+                                ? 'bg-gray-200 dark:bg-white/15 border-transparent hover:border-[#269984]'
+                                : 'bg-gray-100 dark:bg-white/5 border-transparent hover:border-[#269984]'
                         }`}
                       >
                         {hasQ && <Crown className="w-5 h-5" />}

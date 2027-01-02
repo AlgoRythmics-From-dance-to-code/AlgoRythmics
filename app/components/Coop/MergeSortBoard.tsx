@@ -89,8 +89,8 @@ export default function MergeSortBoard({
                     : 'bg-gray-50/80 dark:bg-[#121212] border-gray-200 dark:border-white/10'
                 }`}
               >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className="w-3.5 h-3.5 rounded-full"
                       style={{ backgroundColor: slice.color }}

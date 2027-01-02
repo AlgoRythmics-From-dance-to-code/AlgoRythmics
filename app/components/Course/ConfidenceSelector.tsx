@@ -109,12 +109,12 @@ export default function ConfidenceSelector({
                 {isSelected && <span className="w-2 h-2 rounded-full bg-current animate-ping" />}
               </div>
 
-              <div className="flex items-center justify-between w-full mt-1">
-                <span className="font-montserrat text-[10px] text-gray-400 dark:text-gray-400 truncate">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 w-full mt-1">
+                <span className="font-montserrat text-[10px] leading-snug text-gray-500 dark:text-gray-400">
                   {opt.desc}
                 </span>
                 <span
-                  className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border ${opt.rewardBg}`}
+                  className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border whitespace-nowrap ${opt.rewardBg}`}
                 >
                   {opt.reward}
                 </span>

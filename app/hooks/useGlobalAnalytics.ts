@@ -49,13 +49,17 @@ export function useGlobalAnalytics() {
       fetch('/api/analytics/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
         body: JSON.stringify({
           query,
           resultsCount,
           language,
           category,
         }),
-      }).catch((err) => console.error('[GlobalAnalytics] search track failed:', err));
+      }).catch((err) => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        console.error('[GlobalAnalytics] search track failed:', err);
+      });
     },
     [isAuth],
   );

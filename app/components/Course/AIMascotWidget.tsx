@@ -328,9 +328,14 @@ export default function AIMascotWidget({
           setMascotMessage(fallbackMsg);
         }
 
+        const shouldStartMinimized = !queryText && (trigger === 'welcome' || trigger === 'idle');
+
         setMascotVisible(true);
-        setIsMinimized(false);
-        incrementCourseMascotInteraction(course.slug);
+        setIsMinimized(shouldStartMinimized);
+        if (trigger !== 'welcome') {
+          incrementCourseMascotInteraction(course.slug);
+          onHelpedRef.current?.();
+        }
         trackEventRef.current('mascot_interaction', {
           courseId: course.slug,
           phaseId: currentPhase.phaseId,
@@ -340,7 +345,6 @@ export default function AIMascotWidget({
           advice: fallbackMsg.slice(0, 300),
           mistakesCount: currentMistakes,
         });
-        onHelpedRef.current?.();
         return;
       }
 
@@ -459,8 +463,10 @@ export default function AIMascotWidget({
           }
         }
 
+        const shouldStartMinimized = !queryText && (trigger === 'welcome' || trigger === 'idle');
+
         setMascotVisible(true);
-        setIsMinimized(false);
+        setIsMinimized(shouldStartMinimized);
         if (trigger !== 'welcome') {
           incrementCourseMascotInteraction(course.slug);
           onHelpedRef.current?.();
@@ -514,8 +520,10 @@ export default function AIMascotWidget({
             setMascotMessage(fallbackMsg);
           }
 
+          const shouldStartMinimized = !queryText && (trigger === 'welcome' || trigger === 'idle');
+
           setMascotVisible(true);
-          setIsMinimized(false);
+          setIsMinimized(shouldStartMinimized);
           if (trigger !== 'welcome') {
             incrementCourseMascotInteraction(course.slug);
             onHelpedRef.current?.();
