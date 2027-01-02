@@ -584,7 +584,6 @@ export const useAlgorithmStore = create<AlgorithmState>()(
         try {
           await fetch('/api/account/progress', {
             method: 'POST',
-            keepalive: true,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               completedIds,

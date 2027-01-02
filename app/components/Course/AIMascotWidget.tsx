@@ -332,6 +332,10 @@ export default function AIMascotWidget({
 
         setMascotVisible(true);
         setIsMinimized(shouldStartMinimized);
+        if (trigger !== 'welcome') {
+          incrementCourseMascotInteraction(course.slug);
+          onHelpedRef.current?.();
+        }
         trackEventRef.current('mascot_interaction', {
           courseId: course.slug,
           phaseId: currentPhase.phaseId,
@@ -341,7 +345,6 @@ export default function AIMascotWidget({
           advice: fallbackMsg.slice(0, 300),
           mistakesCount: currentMistakes,
         });
-        onHelpedRef.current?.();
         return;
       }
 
